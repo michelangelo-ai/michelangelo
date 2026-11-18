@@ -403,4 +403,5 @@ Now that your triggers are set up, here are some useful next steps:
 - Dive deeper into [ML Pipelines](./index.md) to learn about the pipeline framework your triggers are running
 - Learn about different [Pipeline Running Modes](./pipeline-running-modes.md) to understand how your pipelines execute
 - Explore [Caching and Pipeline Resume](./cache-and-pipelinerun-resume-form.md) to speed up repeated runs
+- See [Pipeline Revisions and Triggers in MA Studio](./revisions-and-triggers-in-studio.md) to browse revisions and kill or rerun triggers from the UI
 - Check out the full [CLI Reference](../reference/cli.md) for additional trigger management commands

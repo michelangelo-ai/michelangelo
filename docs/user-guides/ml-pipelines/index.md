@@ -97,7 +97,7 @@ Michelangelo AI provides four running modes for different stages of development:
 * **Task Retry** -- Automatically retry failed tasks with fresh cluster isolation.
 * **Pipeline Resume** -- Resume a failed pipeline run from a specific step instead of starting over.
 * **File Sync** -- Test local code changes on remote infrastructure without rebuilding Docker images. See [File Sync](./file-sync-testing-flow-runbook.md).
-* **Triggers and Scheduling** -- Run pipelines on cron schedules or fixed intervals. See [Set Up Triggers](./set-up-triggers.md).
+* **Triggers and Scheduling** -- Run pipelines on cron schedules. See [Set Up Triggers](./set-up-triggers.md) and [Pipeline Revisions and Triggers in MA Studio](./revisions-and-triggers-in-studio.md).
 * **Notifications** -- Get notified via email or Slack when pipeline runs succeed, fail, or complete.
 
 ## Architecture overview
@@ -127,5 +127,6 @@ Start with the [Getting started](../getting-started/getting-started.md) guide to
 | [**Caching and Resume**](./cache-and-pipelinerun-resume-form.md) | Cache task results and resume failed runs |
 | [**File Sync**](./file-sync-testing-flow-runbook.md) | Sync local code changes to remote runs |
 | [**Set Up Triggers**](./set-up-triggers.md) | Schedule and automate pipeline execution |
+| [**Pipeline Revisions and Triggers in MA Studio**](./revisions-and-triggers-in-studio.md) | Browse pipeline revisions, run a specific revision, and manage triggers in MA Studio |
 | [**CLI Reference**](../reference/cli.md) | Command-line tools for pipeline and project management |
 | [**Project Management**](../getting-started/project-management-for-ml-pipelines.md) | Create and configure MA Studio projects |
