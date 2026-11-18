@@ -129,6 +129,20 @@ Running workflows in remote mode requires a docker container that contains code 
 
 ## Debugging workflows
 
+### See where a run spent its time in MA Studio
+
+Open a pipeline run in MA Studio and go to its **Steps** tab. The **Overview** header has a **Flow | Timetable** switch. **Flow** is the default and draws the steps as a graph. **Timetable** shows how long each step took, on one shared timeline.
+
+| Part of the timetable | What it shows |
+| :---- | :---- |
+| **Task** column | One row per step, with its status icon and name. Sub-steps get their own rows, indented under their parent. |
+| Timeline | A bar for each step, positioned from the earliest start in the run. The axis labels are elapsed time since that start, such as `30s` or `1m`. A step that is still running extends to the current time. A step with no measurable span shows as a marker instead of a bar. |
+| **Duration** column | The step's elapsed time in a short form such as `45s`, `1m 45s` or `2h 5m`. It shows `—` when the step has neither a start nor an end time. |
+
+Select a row, or focus it and press Enter or Space, to scroll to that step's section on the page.
+
+The switch only appears when at least one step has a start or end time. If the run has none yet, for example when every step is still pending, you see the Flow view alone.
+
 ### Useful URLs
 - **Cadence** (workflow status): http://localhost:8088/domains/default/workflows
 - **Object storage** (SeaweedFS Filer by default): http://localhost:9090/buckets/default/ (with `--object-store minio`, the MinIO Console is at http://localhost:9090/browser/default)
