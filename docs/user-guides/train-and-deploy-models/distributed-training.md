@@ -1,11 +1,14 @@
 ---
 sidebar_position: 1.5
 sidebar_label: "Distributed Training"
+last_verified: 2026-11-18
 ---
 
 # Distributed Training with LightningTrainer
 
 This guide is for ML engineers and data scientists who have already trained a model with the SDK and now need to scale it across multiple workers or GPUs — by the end, you'll know exactly which `LightningTrainerParam` knob to reach for, whether that's picking a distributed strategy, warm-starting from existing weights, or recovering an interrupted run. If you haven't run a training task yet, start with the [Model Training Guide](./train-and-register-a-model.md) — this page picks up where its Lightning section leaves off.
+
+Tasks can also run on Spark instead of Ray. See [Spark Tasks](../ml-pipelines/spark-tasks.md) for when to choose which.
 
 `LightningTrainer` is Michelangelo AI's trainer SDK for running a PyTorch Lightning training loop across a Ray cluster. It is a subclass of Ray's `TorchTrainer` that handles worker setup, dataset sharding, distributed strategy wiring, and checkpointing, so your code only supplies a `LightningModule` factory and two Ray Datasets.
 
