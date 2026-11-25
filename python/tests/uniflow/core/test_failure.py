@@ -116,17 +116,23 @@ class TestWorkflowFailure(unittest.TestCase):
         ):
             _local_run(failing_local_workflow)
 
-    def test_on_failure_receives_classified_failure_and_reraises(self):
-        """Local handlers receive classification without swallowing the error."""
-        failures = []
+    def test_on_failure_receives_classified_failure_and_reraises(self) -> None:
+        """Returning a fallback from the handler must not recover the workflow."""
+        failures: list[WorkflowFailure] = []
+        source_error = ValueError("source failed")
 
-        @workflow(on_failure=failures.append)
-        def failing_workflow():
-            raise ValueError("source failed")
+        def report_failure(failure: WorkflowFailure) -> str:
+            failures.append(failure)
+            return "fallback"
 
-        with self.assertRaisesRegex(ValueError, "source failed"):
+        @workflow(on_failure=report_failure)
+        def failing_workflow() -> None:
+            raise source_error
+
+        with self.assertRaisesRegex(ValueError, "source failed") as caught:
             failing_workflow()
 
+        self.assertIs(caught.exception, source_error)
         self.assertEqual(len(failures), 1)
         self.assertEqual(failures[0].reason, "ValueError")
         self.assertEqual(failures[0].details, {"exception_type": "ValueError"})

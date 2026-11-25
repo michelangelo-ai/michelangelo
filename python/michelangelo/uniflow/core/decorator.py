@@ -476,6 +476,8 @@ def workflow(
 
     Marks a function as a workflow entry point. When provided, on_failure is
     called after an execution error; the original error is always re-raised.
+    The callback's return value is ignored: this is a notification or cleanup
+    hook, not a mechanism for recovering a failed workflow.
     Remote execution requires a failure-lowering backend at build time.
 
     Args:
