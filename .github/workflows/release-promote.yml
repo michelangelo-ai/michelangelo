@@ -147,8 +147,10 @@ jobs:
           errors: true
           method: chat.postMessage
           token: ${{ secrets.SLACK_BOT_TOKEN }}
+          # version is free text on workflow_dispatch, and this payload is parsed as YAML,
+          # so a newline in it would break the parse and drop the alert. toJSON() makes the
+          # message one quoted scalar. fromJSON('"\n"') is the newline between the two
+          # lines: expression strings have no escape sequences.
           payload: |
             channel: 'C0BER0RCQ8P'
-            text: |
-              :x: *${{ github.workflow }}* failed promoting v${{ inputs.version }}
-              Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            text: ${{ toJSON(format(':x: *{0}* failed promoting v{1}{2}Run: {3}/{4}/actions/runs/{5}', github.workflow, inputs.version, fromJSON('"\n"'), github.server_url, github.repository, github.run_id)) }}
