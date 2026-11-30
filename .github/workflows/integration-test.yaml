@@ -229,6 +229,8 @@ jobs:
       - name: Install browser test dependencies
         run: |
           npm ci
+          # The self-hosted runner retains old, potentially vulnerable browser revisions.
+          rm -rf -- "${HOME:?}/.cache/ms-playwright"
           npx playwright install --with-deps chromium
         working-directory: ${{ github.workspace }}/integration-test/browser
 
