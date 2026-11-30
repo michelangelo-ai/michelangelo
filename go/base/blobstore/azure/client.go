@@ -49,6 +49,8 @@ func (c *azureBlobClient) Get(ctx context.Context, blobURI string) ([]byte, erro
 	return c.get(ctx, blobURI, noLimit)
 }
 
+// GetLimited retrieves at most limit+1 bytes of a blob from Azure Blob Storage.
+// A result longer than limit tells the caller that the blob is larger than limit.
 func (c *azureBlobClient) GetLimited(ctx context.Context, blobURI string, limit int64) ([]byte, error) {
 	return c.get(ctx, blobURI, limit)
 }

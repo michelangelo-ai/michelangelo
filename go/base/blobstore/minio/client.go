@@ -31,6 +31,8 @@ func (a *minioClient) Get(ctx context.Context, blobURI string) ([]byte, error) {
 	return a.get(ctx, blobURI, noLimit)
 }
 
+// GetLimited retrieves at most limit+1 bytes of a blob from MinIO.
+// A result longer than limit tells the caller that the blob is larger than limit.
 func (a *minioClient) GetLimited(ctx context.Context, blobURI string, limit int64) ([]byte, error) {
 	return a.get(ctx, blobURI, limit)
 }

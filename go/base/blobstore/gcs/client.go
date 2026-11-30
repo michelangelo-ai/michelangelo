@@ -125,6 +125,8 @@ func (c *gcsBlobClient) Get(ctx context.Context, blobURI string) ([]byte, error)
 	return c.get(ctx, blobURI, noLimit)
 }
 
+// GetLimited retrieves at most limit+1 bytes of a blob from Google Cloud Storage.
+// A result longer than limit tells the caller that the blob is larger than limit.
 func (c *gcsBlobClient) GetLimited(ctx context.Context, blobURI string, limit int64) ([]byte, error) {
 	return c.get(ctx, blobURI, limit)
 }
