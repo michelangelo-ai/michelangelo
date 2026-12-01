@@ -38,34 +38,147 @@ var converters = map[v2pb.ParameterType]converter{
 	v2pb.PARAMETER_TYPE_DICT:    func(raw string) (any, string) { return convertJSON(raw, '{', "object") },
 }
 
+// LastScheduleTimestampEnv is the only run input environ key that a
+// declarative run accepts. The cron trigger sets it. Other keys can change
+// the validated job_specs or the task image.
+const LastScheduleTimestampEnv = "LAST_SCHEDULE_TIMESTAMP"
+
+// maxParamsBytes bounds the JSON encoding of the resolved params, which
+// travel in the workflow start event next to the interpreter and the spec.
+const maxParamsBytes = 256 << 10
+
+// runInputKeys holds the run input keys that a declarative run accepts.
+var runInputKeys = map[string]bool{"parameter_map": true, "environ": true, "args": true, "kw_args": true}
+
 // ResolveParams returns the value of each parameter of w for a run with the
-// given input: the converted override when present, else the default.
+// given input: the converted override when present, else the default. It
+// checks the input keys, the parameter_map shape, the size limit, each
+// override, and each required parameter. A user error returns *Error.
 func ResolveParams(w *v2pb.DeclarativeWorkflow, input *types.Struct) (map[string]any, error) {
-	overrides := input.GetFields()["parameter_map"].GetStructValue().GetFields()
-	names := make([]string, 0, len(w.GetParameters()))
-	for name := range w.GetParameters() {
-		names = append(names, name)
+	fields := input.GetFields()
+	if err := checkRunInputKeys(fields); err != nil {
+		return nil, err
 	}
-	sort.Strings(names)
-	params := make(map[string]any, len(names))
-	for _, name := range names {
-		spec := w.Parameters[name]
-		convert := converters[spec.GetType()]
-		if v, ok := overrides[name]; ok {
-			value, problem := convert(v.GetStringValue())
-			if problem != "" {
-				return nil, &Error{Param: name, Msg: problem}
-			}
-			params[name] = value
-			continue
-		}
-		value, err := toJSON(spec.GetDefault())
+	overrides, err := parameterMap(w, fields["parameter_map"])
+	if err != nil {
+		return nil, err
+	}
+	params := make(map[string]any, len(w.GetParameters()))
+	for _, name := range sortedKeys(w.GetParameters()) {
+		value, err := resolveParam(name, w.Parameters[name], overrides)
 		if err != nil {
 			return nil, err
 		}
 		params[name] = value
 	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return nil, fmt.Errorf("marshal params: %w", err)
+	}
+	if len(encoded) > maxParamsBytes {
+		return nil, &Error{Msg: "run input parameter_map is larger than 256 KiB"}
+	}
 	return params, nil
+}
+
+func checkRunInputKeys(fields map[string]*types.Value) error {
+	for _, key := range sortedKeys(fields) {
+		if !runInputKeys[key] {
+			return &Error{Msg: fmt.Sprintf("run input key %s is not supported for declarative pipelines", quoted(key))}
+		}
+	}
+	for _, key := range []string{"args", "kw_args"} {
+		if !isEmpty(fields[key]) {
+			return &Error{Msg: fmt.Sprintf("run input %s must be empty for declarative pipelines", key)}
+		}
+	}
+	environ := fields["environ"]
+	if isEmpty(environ) {
+		return nil
+	}
+	env := environ.GetStructValue()
+	if env == nil {
+		return &Error{Msg: "run input environ must be a struct"}
+	}
+	for _, k := range sortedKeys(env.Fields) {
+		if k != LastScheduleTimestampEnv {
+			return &Error{Msg: fmt.Sprintf("run input environ key %s is not supported for declarative pipelines; only %s is allowed", quoted(k), LastScheduleTimestampEnv)}
+		}
+	}
+	if _, ok := env.Fields[LastScheduleTimestampEnv].GetKind().(*types.Value_StringValue); !ok {
+		return &Error{Msg: fmt.Sprintf("run input environ %s must be a string", LastScheduleTimestampEnv)}
+	}
+	return nil
+}
+
+// parameterMap returns the override text of each parameter. Every name must
+// be declared by w, and every value must be a string.
+func parameterMap(w *v2pb.DeclarativeWorkflow, v *types.Value) (map[string]string, error) {
+	var fields map[string]*types.Value
+	switch k := v.GetKind().(type) {
+	case nil, *types.Value_NullValue:
+	case *types.Value_StructValue:
+		fields = k.StructValue.GetFields()
+	default:
+		return nil, &Error{Msg: "run input parameter_map must be a struct"}
+	}
+	out := make(map[string]string, len(fields))
+	for _, name := range sortedKeys(fields) {
+		if _, ok := w.GetParameters()[name]; !ok {
+			return nil, &Error{Param: Clip(name), Msg: "is not declared by the pipeline"}
+		}
+		s, ok := fields[name].GetKind().(*types.Value_StringValue)
+		if !ok {
+			return nil, &Error{Param: name, Msg: "parameter_map value must be a string"}
+		}
+		out[name] = s.StringValue
+	}
+	return out, nil
+}
+
+// resolveParam does not assume that the spec passed validation, because the
+// pipeline can change between trigger and start.
+func resolveParam(name string, spec *v2pb.ParameterSpec, overrides map[string]string) (any, error) {
+	if spec == nil {
+		return nil, &Error{Param: name, Msg: "parameter is not set"}
+	}
+	convert, ok := converters[spec.Type]
+	if !ok {
+		return nil, &Error{Param: name, Msg: fmt.Sprintf("type %d is not a known ParameterType", spec.Type)}
+	}
+	if raw, ok := overrides[name]; ok {
+		value, problem := convert(raw)
+		if problem != "" {
+			return nil, &Error{Param: name, Msg: problem}
+		}
+		return value, nil
+	}
+	if spec.Default == nil {
+		return nil, &Error{Param: name, Msg: "is required; set it in parameter_map"}
+	}
+	return toJSON(spec.Default)
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// isEmpty reports whether v is absent, null, an empty list, or an empty struct.
+func isEmpty(v *types.Value) bool {
+	switch k := v.GetKind().(type) {
+	case nil, *types.Value_NullValue:
+		return true
+	case *types.Value_ListValue:
+		return len(k.ListValue.GetValues()) == 0
+	case *types.Value_StructValue:
+		return len(k.StructValue.GetFields()) == 0
+	}
+	return false
 }
 
 func quoted(raw string) string { return strconv.Quote(Clip(raw)) }

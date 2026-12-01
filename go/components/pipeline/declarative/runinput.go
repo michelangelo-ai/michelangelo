@@ -7,11 +7,6 @@ import (
 	"github.com/gogo/protobuf/types"
 )
 
-// LastScheduleTimestampEnv is the only run input environ key that a
-// declarative run accepts. The cron trigger sets it. Other keys can change
-// the validated job_specs or the task image.
-const LastScheduleTimestampEnv = "LAST_SCHEDULE_TIMESTAMP"
-
 // CheckRunInput returns an *Error when the run input of a declarative run sets
 // a key that the interpreter does not apply, so that the run does not silently
 // ignore what its creator asked for.
@@ -52,17 +47,4 @@ func CheckRunInput(input *types.Struct) error {
 		return &Error{Msg: fmt.Sprintf("run input environ %s must be a string", LastScheduleTimestampEnv)}
 	}
 	return nil
-}
-
-// isEmpty reports whether v is absent, null, an empty list, or an empty struct.
-func isEmpty(v *types.Value) bool {
-	switch k := v.GetKind().(type) {
-	case nil, *types.Value_NullValue:
-		return true
-	case *types.Value_ListValue:
-		return len(k.ListValue.GetValues()) == 0
-	case *types.Value_StructValue:
-		return len(k.StructValue.GetFields()) == 0
-	}
-	return false
 }

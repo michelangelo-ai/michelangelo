@@ -149,3 +149,189 @@ func TestResolveParamsClipsOverrideText(t *testing.T) {
 	_, err := ResolveParams(w, overrides(map[string]string{"p": raw}))
 	requireDeclError(t, err, `parameter "p": override "`+strings.Repeat("9", 128)+`..." is not true or false`)
 }
+
+func TestResolveParamsInput(t *testing.T) {
+	in := func(f map[string]*types.Value) *types.Struct { return &types.Struct{Fields: f} }
+	pmap := func(f map[string]*types.Value) *types.Struct {
+		return in(map[string]*types.Value{"parameter_map": structVal(f)})
+	}
+	big := strings.Repeat("x", 256<<10)
+	workflow := func() *v2pb.DeclarativeWorkflow {
+		return &v2pb.DeclarativeWorkflow{Parameters: map[string]*v2pb.ParameterSpec{
+			"epochs": paramSpec(v2pb.PARAMETER_TYPE_INTEGER, numVal(3)),
+			"tag":    paramSpec(v2pb.PARAMETER_TYPE_STRING, strVal("")),
+		}}
+	}
+	for _, tc := range []struct {
+		name   string
+		edit   func(w *v2pb.DeclarativeWorkflow)
+		input  *types.Struct
+		want   string
+		params string
+	}{
+		{name: "nil input", params: `{"epochs":3,"tag":""}`},
+		{name: "cron input", input: in(map[string]*types.Value{
+			"args":          listVal(),
+			"kw_args":       structVal(map[string]*types.Value{}),
+			"parameter_map": structVal(map[string]*types.Value{"epochs": strVal("5")}),
+			"environ":       structVal(map[string]*types.Value{LastScheduleTimestampEnv: strVal("1764115200")}),
+		}), params: `{"epochs":5,"tag":""}`},
+		{name: "empty values", input: in(map[string]*types.Value{
+			"args":          nullVal(),
+			"parameter_map": structVal(map[string]*types.Value{}),
+			"environ":       structVal(map[string]*types.Value{}),
+		}), params: `{"epochs":3,"tag":""}`},
+		{name: "null parameter_map", input: in(map[string]*types.Value{"parameter_map": nullVal()}), params: `{"epochs":3,"tag":""}`},
+		{name: "empty string overrides a default", input: pmap(map[string]*types.Value{"tag": strVal("")}), params: `{"epochs":3,"tag":""}`},
+		{
+			name: "required parameter set",
+			edit: func(w *v2pb.DeclarativeWorkflow) {
+				w.Parameters["layers"] = &v2pb.ParameterSpec{Type: v2pb.PARAMETER_TYPE_LIST, Required: true}
+			},
+			input:  pmap(map[string]*types.Value{"layers": strVal("[64,32]")}),
+			params: `{"epochs":3,"layers":[64,32],"tag":""}`,
+		},
+		{
+			name:  "unknown key",
+			input: in(map[string]*types.Value{"parameterMap": structVal(map[string]*types.Value{})}),
+			want:  `run input key "parameterMap" is not supported for declarative pipelines`,
+		},
+		{
+			name:  "kwargs",
+			input: in(map[string]*types.Value{"kwargs": structVal(map[string]*types.Value{})}),
+			want:  `run input key "kwargs" is not supported for declarative pipelines`,
+		},
+		{
+			name:  "task_configs",
+			input: in(map[string]*types.Value{"task_configs": structVal(map[string]*types.Value{})}),
+			want:  `run input key "task_configs" is not supported for declarative pipelines`,
+		},
+		{
+			name:  "workflow_config",
+			input: in(map[string]*types.Value{"workflow_config": structVal(map[string]*types.Value{})}),
+			want:  `run input key "workflow_config" is not supported for declarative pipelines`,
+		},
+		{
+			name:  "long unknown key is clipped",
+			input: in(map[string]*types.Value{strings.Repeat("k", 200): nullVal()}),
+			want:  `run input key "` + strings.Repeat("k", 128) + `..." is not supported for declarative pipelines`,
+		},
+		{
+			name:  "args",
+			input: in(map[string]*types.Value{"args": listVal(strVal("x"))}),
+			want:  "run input args must be empty for declarative pipelines",
+		},
+		{
+			name:  "kw_args",
+			input: in(map[string]*types.Value{"kw_args": structVal(map[string]*types.Value{"k": strVal("v")})}),
+			want:  "run input kw_args must be empty for declarative pipelines",
+		},
+		{
+			name: "environ key",
+			input: in(map[string]*types.Value{"environ": structVal(map[string]*types.Value{
+				LastScheduleTimestampEnv: strVal("1"), "UF_TASK_IMAGE": strVal("img"),
+			})}),
+			want: `run input environ key "UF_TASK_IMAGE" is not supported for declarative pipelines; only LAST_SCHEDULE_TIMESTAMP is allowed`,
+		},
+		{
+			name:  "environ is not a struct",
+			input: in(map[string]*types.Value{"environ": strVal("x")}),
+			want:  "run input environ must be a struct",
+		},
+		{
+			name: "LAST_SCHEDULE_TIMESTAMP is not a string",
+			input: in(map[string]*types.Value{"environ": structVal(map[string]*types.Value{
+				LastScheduleTimestampEnv: numVal(1764115200),
+			})}),
+			want: "run input environ LAST_SCHEDULE_TIMESTAMP must be a string",
+		},
+		{
+			name:  "parameter_map is a list",
+			input: in(map[string]*types.Value{"parameter_map": listVal(strVal("epochs=5"))}),
+			want:  "run input parameter_map must be a struct",
+		},
+		{
+			name:  "parameter_map is a string",
+			input: in(map[string]*types.Value{"parameter_map": strVal("epochs=5")}),
+			want:  "run input parameter_map must be a struct",
+		},
+		{
+			name:  "number value",
+			input: pmap(map[string]*types.Value{"epochs": numVal(5)}),
+			want:  `parameter "epochs": parameter_map value must be a string`,
+		},
+		{
+			name:  "null value",
+			input: pmap(map[string]*types.Value{"epochs": nullVal()}),
+			want:  `parameter "epochs": parameter_map value must be a string`,
+		},
+		{
+			name:  "undeclared name",
+			input: pmap(map[string]*types.Value{"epocs": strVal("5")}),
+			want:  `parameter "epocs": is not declared by the pipeline`,
+		},
+		{
+			name:  "long undeclared name is clipped",
+			input: pmap(map[string]*types.Value{strings.Repeat("p", 200): strVal("5")}),
+			want:  `parameter "` + strings.Repeat("p", 128) + `...": is not declared by the pipeline`,
+		},
+		{
+			name: "required value missing",
+			edit: func(w *v2pb.DeclarativeWorkflow) {
+				w.Parameters["layers"] = &v2pb.ParameterSpec{Type: v2pb.PARAMETER_TYPE_LIST, Required: true}
+			},
+			want: `parameter "layers": is required; set it in parameter_map`,
+		},
+		{
+			name: "no default and not required",
+			edit: func(w *v2pb.DeclarativeWorkflow) {
+				w.Parameters["layers"] = &v2pb.ParameterSpec{Type: v2pb.PARAMETER_TYPE_LIST}
+			},
+			want: `parameter "layers": is required; set it in parameter_map`,
+		},
+		{
+			name: "unknown parameter type",
+			edit: func(w *v2pb.DeclarativeWorkflow) {
+				w.Parameters["odd"] = &v2pb.ParameterSpec{Type: v2pb.ParameterType(99), Default: strVal("x")}
+			},
+			want: `parameter "odd": type 99 is not a known ParameterType`,
+		},
+		{
+			name: "nil parameter spec",
+			edit: func(w *v2pb.DeclarativeWorkflow) { w.Parameters["odd"] = nil },
+			want: `parameter "odd": parameter is not set`,
+		},
+		{
+			name:  "size limit",
+			input: pmap(map[string]*types.Value{"tag": strVal(big)}),
+			want:  "run input parameter_map is larger than 256 KiB",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := workflow()
+			if tc.edit != nil {
+				tc.edit(w)
+			}
+			params, err := ResolveParams(w, tc.input)
+			if tc.want != "" {
+				requireDeclError(t, err, tc.want)
+				return
+			}
+			require.NoError(t, err)
+			got, err := json.Marshal(params)
+			require.NoError(t, err)
+			assert.Equal(t, tc.params, string(got))
+		})
+	}
+}
+
+func TestResolveParamsSizeLimitCountsEncodedParams(t *testing.T) {
+	w := &v2pb.DeclarativeWorkflow{Parameters: map[string]*v2pb.ParameterSpec{
+		"tag": paramSpec(v2pb.PARAMETER_TYPE_STRING, strVal("")),
+	}}
+	// The encoding adds {"tag":""} around the text: 10 bytes.
+	_, err := ResolveParams(w, overrides(map[string]string{"tag": strings.Repeat("x", 256<<10-10)}))
+	require.NoError(t, err)
+	_, err = ResolveParams(w, overrides(map[string]string{"tag": strings.Repeat("x", 256<<10-9)}))
+	requireDeclError(t, err, "run input parameter_map is larger than 256 KiB")
+}
