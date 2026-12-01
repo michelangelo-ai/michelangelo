@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"go.uber.org/zap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	gogoproto "github.com/gogo/protobuf/proto"
 	pbtypes "github.com/gogo/protobuf/types"
@@ -16,6 +18,7 @@ import (
 	"github.com/michelangelo-ai/michelangelo/go/api/utils"
 	"github.com/michelangelo-ai/michelangelo/go/cascadedelete"
 	pipelineapihook "github.com/michelangelo-ai/michelangelo/go/components/pipeline/apihook"
+	pipelinerunutils "github.com/michelangelo-ai/michelangelo/go/components/pipelinerun/actors/utils"
 	apipb "github.com/michelangelo-ai/michelangelo/proto-go/api"
 	v2 "github.com/michelangelo-ai/michelangelo/proto-go/api/v2"
 )
@@ -146,14 +149,28 @@ func (a apiHook) BeforeUpdate(ctx context.Context, request *v2.UpdatePipelineRun
 
 func (a apiHook) checkDeclarativeUpdate(ctx context.Context, run *v2.PipelineRun) error {
 	stored := &v2.PipelineRun{}
-	if err := a.apiHandler.Get(ctx, run.Namespace, run.Name, &metav1.GetOptions{}, stored); err == nil && sameRunSource(&stored.Spec, &run.Spec) {
-		return nil
+	if err := a.apiHandler.Get(ctx, run.Namespace, run.Name, &metav1.GetOptions{}, stored); err == nil {
+		if sameRunSource(&stored.Spec, &run.Spec) {
+			return nil
+		}
+		if startedDeclarative(stored) && !gogoproto.Equal(stored.Spec.Input, run.Spec.Input) {
+			return status.Error(codes.FailedPrecondition, "the run input cannot change after the run starts")
+		}
 	}
 	var referenced *v2.Pipeline
 	if run.Spec.PipelineSpec == nil {
 		referenced = a.getReferencedPipeline(ctx, run)
 	}
 	return a.checkDeclarativeSource(ctx, run, referenced, "")
+}
+
+// startedDeclarative reports whether run is a declarative run that has
+// reached the workflow start. The workflow reads the run input only at start.
+func startedDeclarative(run *v2.PipelineRun) bool {
+	source := run.Status.GetSourcePipeline().GetPipeline()
+	return source != nil &&
+		source.Spec.GetManifest().GetType() == v2.PIPELINE_MANIFEST_TYPE_DECLARATIVE &&
+		pipelinerunutils.GetStep(run, pipelinerunutils.ExecuteWorkflowStepName) != nil
 }
 
 func sameRunSource(a, b *v2.PipelineRunSpec) bool {
