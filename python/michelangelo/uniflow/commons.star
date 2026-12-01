@@ -778,9 +778,11 @@ def execute_spark_crd_job(
     # A hook that stays reports this job again at workflow exit and fails the
     # workflow if the job failed. That is wrong after a retry succeeded. Only
     # the last failed attempt keeps its hook: the hook puts the failure
-    # reason and the driver url in the workflow error.
+    # reason and the driver url in the workflow error. A job that the sensor
+    # never read also keeps its hook, because it can still run.
     last_attempt_failed = job_state == TASK_STATE_FAILED and retry_attempt_id >= total_retry_attempt
-    if job_state in (TASK_STATE_SUCCEEDED, TASK_STATE_KILLED, TASK_STATE_FAILED) and not last_attempt_failed:
+    state_known = type(terminated_job) == "dict"
+    if state_known and job_state in (TASK_STATE_SUCCEEDED, TASK_STATE_KILLED, TASK_STATE_FAILED) and not last_attempt_failed:
         atexit.unregister(check_this_job_at_exit)
 
     return (job_state, terminated_job)

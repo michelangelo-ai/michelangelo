@@ -566,7 +566,46 @@ class TestExecuteSparkCrdJob(unittest.TestCase):
         """The last failed attempt keeps its hook, which reports the reason."""
         self._run_failed_attempt(retry_attempt_id=3)
 
-        self.globals_["atexit"].unregister.assert_not_called()
+        atexit = self.globals_["atexit"]
+        atexit.register.assert_called_once()
+        atexit.unregister.assert_not_called()
+
+        self.globals_["spark"].sensor_job = MagicMock(
+            return_value={
+                "status": {
+                    "statusConditions": [
+                        _condition(
+                            "Succeeded",
+                            "CONDITION_STATUS_FALSE",
+                            message="driver exited 1",
+                            reason="JobFailed",
+                        )
+                    ]
+                }
+            }
+        )
+        with self.assertRaisesRegex(StarlarkFailError, "JobFailed driver exited 1"):
+            atexit.register.call_args.args[0]()
+
+    def test_unknown_final_state_keeps_its_atexit_hook(self):
+        """A job whose terminal state the sensor never read keeps its hook.
+
+        The sensor gives no job when each of its calls fails. The job can
+        still run, so the hook must check it at workflow exit.
+        """
+        spark = self.globals_["spark"]
+        created_job = {"metadata": {"name": "uniflow-sp-abc"}, "status": {}}
+        spark.create_job = MagicMock(
+            return_value={"sparkJob": created_job, "activityId": "act-1"}
+        )
+        spark.sensor_job = MagicMock(side_effect=[{"status": {}}, None])
+
+        job_state, _ = self._call({"kind": "SparkJob"}, retry_attempt_id=2)
+
+        self.assertEqual(job_state, "FAILED")
+        atexit = self.globals_["atexit"]
+        atexit.register.assert_called_once()
+        atexit.unregister.assert_not_called()
 
     def test_killed_job_unregisters_its_atexit_hook(self):
         """A killed job is reported, so its exit hook has no more work."""
