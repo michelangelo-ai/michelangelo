@@ -14,6 +14,7 @@ const config: Config = {
 
   url: 'https://michelangelo-ai.org',
   baseUrl: '/',
+  trailingSlash: false,
   organizationName: 'michelangelo-ai',
   projectName: 'michelangelo',
 

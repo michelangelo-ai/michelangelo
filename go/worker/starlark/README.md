@@ -22,7 +22,7 @@ If running on Temporal:
 ma sandbox create --workflow=temporal
 ```
 
-More information to run sandbox can be found [here](https://michelangelo-ai.org/docs/getting-started/sandbox-setup/).
+More information to run sandbox can be found [here](https://michelangelo-ai.org/docs/getting-started/sandbox-setup).
 
 If running on Cadence, use the following command:
 ```bash

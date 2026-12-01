@@ -5,7 +5,7 @@ Michelangelo AI is an end-to-end ML platform that runs on Kubernetes. Clients (t
 The full overview, with a system diagram and the list of custom resources and their controllers, is in the documentation:
 
 - In this repository: [docs/getting-started/architecture.md](docs/getting-started/architecture.md)
-- On the website: https://michelangelo-ai.org/docs/getting-started/architecture/
+- On the website: https://michelangelo-ai.org/docs/getting-started/architecture
 
 ## Repository layout
 
