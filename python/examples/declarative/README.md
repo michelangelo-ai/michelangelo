@@ -469,10 +469,9 @@ The apiserver converts each value by the declared parameter type:
 | `dict` | One JSON object with no duplicate key. | A dict. |
 
 - A `list` or `dict` value replaces the whole default.
-- In a `list` or `dict` value, an integer with no fraction and no exponent must
-  be within ±(2^53-1). It reaches the task as an int. Other numbers reach the
-  task as floats. A float with no fraction, such as `2.0`, reaches the task
-  as `2`.
+- In a `list` or `dict` value, a number with a whole value, such as `5`,
+  `2.0`, or `1e3`, must be within ±(2^53-1). It reaches the task as an int.
+  Other numbers reach the task as floats.
 - A `list` or `dict` value can nest 32 levels at most.
 - The resolved parameter values can have at most 256 KiB in JSON.
 

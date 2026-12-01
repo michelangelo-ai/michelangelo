@@ -28,7 +28,6 @@ var (
 // that toJSON gives a default, or returns why the text does not convert.
 type converter func(raw string) (any, string)
 
-// converters holds the override rules. A type with no entry is unknown.
 var converters = map[v2pb.ParameterType]converter{
 	v2pb.PARAMETER_TYPE_STRING:  func(raw string) (any, string) { return raw, "" },
 	v2pb.PARAMETER_TYPE_INTEGER: convertInteger,
@@ -47,7 +46,6 @@ const LastScheduleTimestampEnv = "LAST_SCHEDULE_TIMESTAMP"
 // travel in the workflow start event next to the interpreter and the spec.
 const maxParamsBytes = 256 << 10
 
-// runInputKeys holds the run input keys that a declarative run accepts.
 var runInputKeys = map[string]bool{"parameter_map": true, "environ": true, "args": true, "kw_args": true}
 
 // ResolveParams returns the value of each parameter of w for a run with the
@@ -111,8 +109,6 @@ func checkRunInputKeys(fields map[string]*types.Value) error {
 	return nil
 }
 
-// parameterMap returns the override text of each parameter. Every name must
-// be declared by w, and every value must be a string.
 func parameterMap(w *v2pb.DeclarativeWorkflow, v *types.Value) (map[string]string, error) {
 	var fields map[string]*types.Value
 	switch k := v.GetKind().(type) {
@@ -216,7 +212,6 @@ func convertBoolean(raw string) (any, string) {
 	return nil, fmt.Sprintf("override %s is not true or false", quoted(raw))
 }
 
-// convertJSON decodes raw as one JSON value that opens with open.
 func convertJSON(raw string, open json.Delim, kind string) (any, string) {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.UseNumber()
@@ -297,8 +292,9 @@ func objectProblem(dec *json.Decoder, depth int) (any, string) {
 	return out, ""
 }
 
-// numberElement applies the element rule: an integer literal must fit the
-// exact integer range of a float64, and any other number must be finite.
+// numberElement applies the element rule. The task gets an integral value as
+// an int, so it must fit the exact integer range of a float64, whatever its
+// literal form. Any other number must be finite.
 func numberElement(text string) (any, string) {
 	if !strings.ContainsAny(text, ".eE") {
 		n, _ := strconv.ParseInt(text, 10, 64)
@@ -310,6 +306,11 @@ func numberElement(text string) (any, string) {
 	f, err := strconv.ParseFloat(text, 64)
 	if err != nil || math.IsInf(f, 0) {
 		return nil, fmt.Sprintf("override element %s is not a finite number", Clip(text))
+	}
+	if f == math.Trunc(f) {
+		if msg := integralProblem("override element", Clip(text), f); msg != "" {
+			return nil, msg
+		}
 	}
 	return f, ""
 }
