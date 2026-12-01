@@ -541,7 +541,11 @@ def test_unknown_workflow_field_fails_at_parse(tmp_path):
 
 
 _EXAMPLES = Path(__file__).parents[6] / "examples" / "declarative" / "pipelines"
-_EXAMPLE_FILES = sorted(_EXAMPLES.rglob("*.yaml"))
+_EXAMPLE_FILES = sorted(
+    p
+    for p in _EXAMPLES.rglob("*.yaml")
+    if yaml.safe_load(p.read_text()).get("kind") == "Pipeline"
+)
 
 
 def test_example_dir_is_found():
