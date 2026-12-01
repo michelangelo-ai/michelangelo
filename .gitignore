@@ -351,3 +351,4 @@ python/michelangelo/cli/sandbox/snapshots/
 
 /.declarative-build/
 !/go/worker/declarative/testdata/release/*.tar.gz
+!/go/components/pipelinerun/actors/testdata/declarative/*.tar.gz
