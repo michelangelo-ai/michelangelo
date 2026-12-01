@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +27,8 @@ import (
 // second cluster fails first, while the job of the first cluster still runs.
 // A cancel must then terminate the first cluster through its exit hook.
 func TestRayExitHooksPerTask(t *testing.T) {
+	// Activity mocks run in their own goroutines.
+	var mu sync.Mutex
 	var terminated []string
 	setup := func(env *testsuite.TestWorkflowEnvironment) {
 		env.RegisterActivity(cachedoutputact.Activities.ShouldOverrideCacheForRetry)
@@ -41,9 +44,12 @@ func TestRayExitHooksPerTask(t *testing.T) {
 		created := 0
 		env.OnActivity(rayact.Activities.CreateRayCluster, mock.Anything, mock.Anything).Return(
 			func(_ context.Context, req v2pb.CreateRayClusterRequest) (*rayact.CreateRayClusterActivityResponse, error) {
+				mu.Lock()
 				created++
+				n := created
+				mu.Unlock()
 				c := *req.RayCluster
-				c.Name = []string{"", "rc-first", "rc-second"}[created]
+				c.Name = []string{"", "rc-first", "rc-second"}[n]
 				return &rayact.CreateRayClusterActivityResponse{RayCluster: &c, ActivityID: c.Name}, nil
 			})
 		env.OnActivity(rayact.Activities.SensorRayClusterReadiness, mock.Anything, mock.Anything).Return(
@@ -69,7 +75,9 @@ func TestRayExitHooksPerTask(t *testing.T) {
 			Return(job("rc-second-job", v2pb.RAY_JOB_STATE_FAILED), nil)
 		env.OnActivity(rayact.Activities.TerminateCluster, mock.Anything, mock.Anything).Return(
 			func(_ context.Context, req rayact.TerminateClusterRequest) (*v2pb.UpdateRayClusterResponse, error) {
+				mu.Lock()
 				terminated = append(terminated, req.Name)
+				mu.Unlock()
 				c := &v2pb.RayCluster{}
 				c.Status.State = v2pb.RAY_CLUSTER_STATE_TERMINATED
 				return &v2pb.UpdateRayClusterResponse{RayCluster: c}, nil
@@ -84,6 +92,8 @@ func TestRayExitHooksPerTask(t *testing.T) {
 	execStar(t, setup, environ, casesTar(t), "/ray_cases.star", "run_ray",
 		spec(nil, map[string]any{"first": rayTask("first.py"), "second": rayTask("second.py")}), map[string]any{})
 
+	mu.Lock()
+	defer mu.Unlock()
 	assert.Equal(t, []string{"rc-second", "rc-first"}, terminated)
 }
 
@@ -91,6 +101,8 @@ func TestRayExitHooksPerTask(t *testing.T) {
 // succeeds and unregisters its exit hook while the first job still runs. A
 // cancel must then run the exit hook of the first job, not of the second.
 func TestSparkExitHooksPerTask(t *testing.T) {
+	// Activity mocks run in their own goroutines.
+	var mu sync.Mutex
 	var terminated, sensedAfterCancel []string
 	canceled := false
 	setup := func(env *testsuite.TestWorkflowEnvironment) {
@@ -125,6 +137,8 @@ func TestSparkExitHooksPerTask(t *testing.T) {
 			return &sparkact.SensorSparkJobResponse{SparkJob: j, Terminal: true}
 		}
 		sensed := func(args mock.Arguments) {
+			mu.Lock()
+			defer mu.Unlock()
 			if canceled {
 				sensedAfterCancel = append(sensedAfterCancel, args.Get(1).(v2pb.GetSparkJobRequest).Name)
 			}
@@ -135,11 +149,15 @@ func TestSparkExitHooksPerTask(t *testing.T) {
 			Run(sensed).Return(succeeded("sp-second"), nil)
 		env.OnActivity(sparkact.Activities.TerminateSparkJob, mock.Anything, mock.Anything).Return(
 			func(_ context.Context, req sparkact.TerminateSparkJobRequest) (*v2pb.UpdateSparkJobResponse, error) {
+				mu.Lock()
 				terminated = append(terminated, req.Name)
+				mu.Unlock()
 				return &v2pb.UpdateSparkJobResponse{SparkJob: &v2pb.SparkJob{ObjectMeta: metav1.ObjectMeta{Name: req.Name}}}, nil
 			})
 		env.RegisterDelayedCallback(func() {
+			mu.Lock()
 			canceled = true
+			mu.Unlock()
 			env.CancelWorkflow()
 		}, time.Hour)
 	}
@@ -151,6 +169,8 @@ func TestSparkExitHooksPerTask(t *testing.T) {
 	execStar(t, setup, environ, casesTar(t), "/spark_cases.star", "run_spark",
 		spec(nil, map[string]any{"first": sparkTask("first.py"), "second": sparkTask("second.py")}), map[string]any{})
 
+	mu.Lock()
+	defer mu.Unlock()
 	assert.Equal(t, []string{"sp-first"}, terminated)
 	assert.Contains(t, sensedAfterCancel, "sp-first")
 	assert.NotContains(t, sensedAfterCancel, "sp-second", "the exit hook of the finished job ran instead")
@@ -182,6 +202,8 @@ func TestSparkExitHooksPerAttempt(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Activity mocks run in their own goroutines.
+			var mu sync.Mutex
 			sensed := map[string]int{}
 			setup := func(env *testsuite.TestWorkflowEnvironment) {
 				env.RegisterActivity(cachedoutputact.Activities.ShouldOverrideCacheForRetry)
@@ -199,9 +221,12 @@ func TestSparkExitHooksPerAttempt(t *testing.T) {
 				attempt := 0
 				env.OnActivity(sparkact.Activities.CreateSparkJob, mock.Anything, mock.Anything).Return(
 					func(_ context.Context, req v2pb.CreateSparkJobRequest) (*sparkact.CreateSparkJobActivityResponse, error) {
+						mu.Lock()
 						attempt++
+						n := attempt
+						mu.Unlock()
 						j := *req.SparkJob
-						j.Name = []string{"", "sp-attempt-1", "sp-attempt-2"}[attempt]
+						j.Name = []string{"", "sp-attempt-1", "sp-attempt-2"}[n]
 						return &sparkact.CreateSparkJobActivityResponse{SparkJob: &j, ActivityID: j.Name}, nil
 					})
 				status := map[string]apipb.ConditionStatus{"sp-attempt-1": apipb.CONDITION_STATUS_FALSE, "sp-attempt-2": tc.second}
@@ -209,7 +234,9 @@ func TestSparkExitHooksPerAttempt(t *testing.T) {
 					func(_ context.Context, req v2pb.GetSparkJobRequest) (*sparkact.SensorSparkJobResponse, error) {
 						// Each attempt senses its job two times before the
 						// workflow ends: until running, and until terminated.
+						mu.Lock()
 						sensed[req.Name]++
+						mu.Unlock()
 						j := &v2pb.SparkJob{ObjectMeta: metav1.ObjectMeta{Name: req.Name}}
 						j.Status.StatusConditions = []*apipb.Condition{{Type: "Succeeded", Status: status[req.Name], Reason: "OOM", Message: "driver ran out of memory"}}
 						return &sparkact.SensorSparkJobResponse{SparkJob: j, Terminal: true}, nil
@@ -233,7 +260,9 @@ func TestSparkExitHooksPerAttempt(t *testing.T) {
 				states = append(states, p.TaskState)
 			}
 			assert.Equal(t, tc.states, states)
+			mu.Lock()
 			assert.Equal(t, 2, sensed["sp-attempt-1"], "the exit hook of the first attempt ran")
+			mu.Unlock()
 
 			if tc.wantErr == "" {
 				assert.NoError(t, env.GetWorkflowError())

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,6 +46,8 @@ func TestCancelWhileClustersStart(t *testing.T) {
 }
 
 func cancelWhileClustersStart(t *testing.T, maxConcurrency int) (int, []string) {
+	// Activity mocks run in their own goroutines.
+	var mu sync.Mutex
 	var terminated []string
 	created := 0
 	setup := func(env *testsuite.TestWorkflowEnvironment) {
@@ -58,9 +61,12 @@ func cancelWhileClustersStart(t *testing.T, maxConcurrency int) (int, []string) 
 
 		env.OnActivity(rayact.Activities.CreateRayCluster, mock.Anything, mock.Anything).Return(
 			func(_ context.Context, req v2pb.CreateRayClusterRequest) (*rayact.CreateRayClusterActivityResponse, error) {
+				mu.Lock()
 				created++
+				n := created
+				mu.Unlock()
 				c := *req.RayCluster
-				c.Name = fmt.Sprintf("rc-%d", created)
+				c.Name = fmt.Sprintf("rc-%d", n)
 				return &rayact.CreateRayClusterActivityResponse{RayCluster: &c, ActivityID: c.Name}, nil
 			})
 		env.OnActivity(rayact.Activities.SensorRayClusterReadiness, mock.Anything, mock.Anything).After(10 * time.Hour).Return(
@@ -85,7 +91,9 @@ func cancelWhileClustersStart(t *testing.T, maxConcurrency int) (int, []string) 
 			}
 			var res v2pb.UpdateRayClusterResponse
 			if result.Get(&res) == nil && res.RayCluster != nil {
+				mu.Lock()
 				terminated = append(terminated, res.RayCluster.Name)
+				mu.Unlock()
 			}
 		})
 		env.RegisterDelayedCallback(env.CancelWorkflow, time.Minute)
@@ -104,6 +112,8 @@ func cancelWhileClustersStart(t *testing.T, maxConcurrency int) (int, []string) 
 	require.NoError(t, ce.Details(&details))
 	assert.Contains(t, details["error"], "CanceledError")
 
+	mu.Lock()
+	defer mu.Unlock()
 	sort.Strings(terminated)
 	return created, terminated
 }
