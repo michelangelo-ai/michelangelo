@@ -161,7 +161,7 @@ func TestDeclarativeStartFailure(t *testing.T) {
 				manifest.Content = &pbtypes.Any{TypeUrl: declarative.TypeURL, Value: raw}
 			},
 			msg:            "cannot build the interpreter arguments from the declarative spec",
-			extraLogFields: map[string]interface{}{"error": "marshal *v2.DeclarativeWorkflow: nil Value"},
+			extraLogFields: map[string]interface{}{"error": "marshal *types.Value: nil Value"},
 		},
 		{
 			name: "fetch fails",

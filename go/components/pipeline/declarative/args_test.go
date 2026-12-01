@@ -23,7 +23,10 @@ func readWorkflow(t *testing.T, path string) *v2pb.DeclarativeWorkflow {
 }
 
 func TestWorkflowArgsGolden(t *testing.T) {
-	args, err := WorkflowArgs(readWorkflow(t, filepath.Join("testdata", "inputs", "diamond.spec.json")))
+	w := readWorkflow(t, filepath.Join("testdata", "inputs", "diamond.spec.json"))
+	params, err := ResolveParams(w, nil)
+	require.NoError(t, err)
+	args, err := WorkflowArgs(w, params)
 	require.NoError(t, err)
 	got, err := json.Marshal(args)
 	require.NoError(t, err)
@@ -32,10 +35,9 @@ func TestWorkflowArgsGolden(t *testing.T) {
 	assert.JSONEq(t, string(want), string(got))
 }
 
-func TestWorkflowArgsRequiredParam(t *testing.T) {
-	w := typedDiamond()
-	w.Parameters["x"] = &v2pb.ParameterSpec{Type: v2pb.PARAMETER_TYPE_STRING, Required: true}
-	_, err := WorkflowArgs(w)
-	assert.Equal(t, &Error{Param: "x", Msg: "has no value; set a default"}, err)
-	assert.EqualError(t, err, `parameter "x": has no value; set a default`)
+func TestWorkflowArgsPassesParams(t *testing.T) {
+	args, err := WorkflowArgs(typedDiamond(), map[string]any{"epochs": float64(5)})
+	require.NoError(t, err)
+	require.Len(t, args, 2)
+	assert.Equal(t, map[string]any{"epochs": float64(5)}, args[1])
 }

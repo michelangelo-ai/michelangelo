@@ -39,11 +39,15 @@ func (a *ExecuteWorkflowActor) declarativeStart(ctx context.Context, run *v2.Pip
 	if err := declarative.CheckRunInput(run.Spec.GetInput()); err != nil {
 		return nil, nil, nil, &startError{stepMessage: err.Error()}
 	}
+	var args []interface{}
 	w, err := declarative.Decode(manifest)
 	if err != nil {
 		return nil, nil, nil, &startError{stepMessage: "cannot decode declarative spec: " + err.Error()}
 	}
-	args, err := declarative.WorkflowArgs(w)
+	params, err := declarative.ResolveParams(w, run.Spec.GetInput())
+	if err == nil {
+		args, err = declarative.WorkflowArgs(w, params)
+	}
 	var declErr *declarative.Error
 	if errors.As(err, &declErr) {
 		return nil, nil, nil, &startError{stepMessage: fmt.Sprintf("parameter %s is required; parameter overrides are not supported yet", declErr.Param)}
