@@ -228,7 +228,10 @@ def generate_run(crd: CRD, channel: Channel, parser: Optional[ArgumentParser] = 
         _notify_slack = bound_args.arguments.get("notify_slack")
         _notify_email = bound_args.arguments.get("notify_email")
         _notify_on = bound_args.arguments.get("notify_on")
-        _parameter_map = parse_params(bound_args.arguments.get("params"))
+        try:
+            _parameter_map = parse_params(bound_args.arguments.get("params"))
+        except ValueError as err:
+            raise SystemExit(f"Error: {printable(str(err))}") from None
         if _parameter_map:
             _require_declarative(_self, channel, _namespace, _name)
 
@@ -259,11 +262,16 @@ def generate_run(crd: CRD, channel: Channel, parser: Optional[ArgumentParser] = 
             request_serializer=input_class.SerializeToString,
             response_deserializer=output_class.FromString,
         )
-        response = stub_method(
-            request_input,
-            metadata=_crd_module.METADATA_STUB,
-            timeout=30,
-        )
+        try:
+            response = stub_method(
+                request_input,
+                metadata=_crd_module.METADATA_STUB,
+                timeout=30,
+            )
+        except RpcError as err:
+            raise SystemExit(
+                f"Error: {printable(f'{err.code().name}: {err.details()}')}"
+            ) from None
         _LOG.info("Stub method completed (%r): %r", type(response), response)
         print(response)
         return response

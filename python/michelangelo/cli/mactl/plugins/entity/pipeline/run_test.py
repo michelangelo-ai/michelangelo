@@ -661,6 +661,7 @@ class PipelineRunParamCallTest(TestCase):
         channel = MagicMock()
         create = channel.unary_unary.return_value
         create.return_value = CreatePipelineRunResponse()
+        create.side_effect = kwargs.pop("create_error", None)
         crd = MagicMock()
         crd.metadata = []
         crd.func_crd_metadata_converter = convert_crd_metadata_pipeline_run
@@ -755,8 +756,30 @@ class PipelineRunParamCallTest(TestCase):
         self.create.assert_not_called()
 
     def test_param_rejects_bad_flag_before_get(self, *mocks):
-        """A bad flag fails before any call."""
-        with self.assertRaises(ValueError) as ctx:
+        """A bad flag exits with one line before any call."""
+        with self.assertRaises(SystemExit) as ctx:
             self._run(*mocks, params=["epochs"])
-        self.assertEqual(str(ctx.exception), "--param 'epochs' must be NAME=VALUE")
+        self.assertEqual(
+            str(ctx.exception), "Error: --param 'epochs' must be NAME=VALUE"
+        )
         self.create.assert_not_called()
+
+    def test_server_rejection_exits_with_one_line(self, *mocks):
+        """A rejected create exits with the code and the server message."""
+        err = RpcError()
+        err.code = lambda: StatusCode.INVALID_ARGUMENT
+        err.details = lambda: 'parameter "epochs": override "2.0" is not an integer'
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(
+                *mocks,
+                pipeline=self._pipeline(
+                    PipelineManifest.PIPELINE_MANIFEST_TYPE_DECLARATIVE
+                ),
+                params=["epochs=2.0"],
+                create_error=err,
+            )
+        self.assertEqual(
+            str(ctx.exception),
+            'Error: INVALID_ARGUMENT: parameter "epochs": override "2.0" '
+            "is not an integer",
+        )
