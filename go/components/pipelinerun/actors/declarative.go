@@ -36,21 +36,19 @@ func (a *ExecuteWorkflowActor) declarativeStart(ctx context.Context, run *v2.Pip
 	if pin.GetArtifact() == "" {
 		return nil, nil, nil, &startError{stepMessage: "declarative pipeline run has no interpreter pin; re-apply the pipeline through the API"}
 	}
-	if err := declarative.CheckRunInput(run.Spec.GetInput()); err != nil {
-		return nil, nil, nil, &startError{stepMessage: err.Error()}
-	}
-	var args []interface{}
 	w, err := declarative.Decode(manifest)
 	if err != nil {
 		return nil, nil, nil, &startError{stepMessage: "cannot decode declarative spec: " + err.Error()}
 	}
+	// The trigger check can see another spec, or none, so check the input again.
 	params, err := declarative.ResolveParams(w, run.Spec.GetInput())
+	var args []interface{}
 	if err == nil {
 		args, err = declarative.WorkflowArgs(w, params)
 	}
 	var declErr *declarative.Error
 	if errors.As(err, &declErr) {
-		return nil, nil, nil, &startError{stepMessage: fmt.Sprintf("parameter %s is required; parameter overrides are not supported yet", declErr.Param)}
+		return nil, nil, nil, &startError{stepMessage: err.Error()}
 	}
 	if err != nil {
 		// The spec is stored, so a retry gives the same error.
