@@ -3,6 +3,7 @@
 Tests helper functions for pipeline run generation.
 """
 
+from argparse import ArgumentParser
 from datetime import datetime, timezone
 from inspect import Parameter, Signature
 from unittest import TestCase
@@ -11,9 +12,11 @@ from unittest.mock import MagicMock, patch
 from google.protobuf.json_format import MessageToDict
 from grpc import RpcError, StatusCode
 
+from michelangelo.cli.mactl.crd import CRD
 from michelangelo.cli.mactl.plugins.entity.pipeline.run import (
     _build_notifications,
     _split_csv,
+    add_function_signature,
     convert_crd_metadata_pipeline_run,
     generate_pipeline_run_name,
     generate_pipeline_run_object,
@@ -580,6 +583,19 @@ class PipelineRunParamTest(TestCase):
             {"epochs": "5", "layers": "[64,32]", "expr": "a=b", "tag": ""},
         )
 
+    def test_param_flag_parses_repeated_values(self):
+        """The run parser collects each --param into params."""
+        crd = CRD("pipeline", "michelangelo.api.v2.PipelineService", [])
+        add_function_signature(crd)
+        parser = ArgumentParser()
+        crd.configure_parser("run", parser)
+        args = parser.parse_args(
+            ["-n", "ns", "--name", "p", "--param", "a=1", "--param", "b=x=y"]
+        )
+        self.assertEqual(args.params, ["a=1", "b=x=y"])
+        self.assertIsNone(parser.parse_args(["-n", "ns", "--name", "p"]).params)
+        self.assertIn("params", crd._read_signatures("run").parameters)
+
     def test_parse_params_none(self):
         """No flag gives no parameters."""
         self.assertEqual(parse_params(None), {})
@@ -661,6 +677,7 @@ class PipelineRunParamCallTest(TestCase):
         if "get_error" in kwargs:
             crd._get.side_effect = kwargs.pop("get_error")
         generate_run(crd, channel)
+        self.create = create
         with patch("builtins.print"):
             crd.run(namespace="ns", name="p", **kwargs)
         return crd, create
@@ -725,6 +742,7 @@ class PipelineRunParamCallTest(TestCase):
         self.assertEqual(
             str(ctx.exception), "Error: --param works only for declarative pipelines"
         )
+        self.create.assert_not_called()
 
     def test_param_fails_on_get_error(self, *mocks):
         """A failed pipeline read creates no run."""
@@ -734,9 +752,11 @@ class PipelineRunParamCallTest(TestCase):
         with self.assertRaises(SystemExit) as ctx:
             self._run(*mocks, get_error=err, params=["epochs=5"])
         self.assertEqual(str(ctx.exception), "Error: NOT_FOUND: pipeline p not found")
+        self.create.assert_not_called()
 
     def test_param_rejects_bad_flag_before_get(self, *mocks):
         """A bad flag fails before any call."""
         with self.assertRaises(ValueError) as ctx:
             self._run(*mocks, params=["epochs"])
         self.assertEqual(str(ctx.exception), "--param 'epochs' must be NAME=VALUE")
+        self.create.assert_not_called()
