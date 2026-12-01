@@ -163,7 +163,7 @@ func (c *sectionChecker) leaf(path string, v *types.Value, slot string) error {
 		if !ok {
 			return c.errf(path, "must be a number")
 		}
-		if msg := integralProblem("value", nv.NumberValue); msg != "" {
+		if msg := integralProblem("value", floatText(nv.NumberValue), nv.NumberValue); msg != "" {
 			return c.errf(path, "%s", msg)
 		}
 	case "number":

@@ -128,7 +128,7 @@ func checkDefault(name string, spec *v2pb.ParameterSpec) error {
 		if !ok {
 			return &Error{Param: name, Msg: "default must be a number for type " + tn}
 		}
-		if msg := integralProblem("default", nv.NumberValue); msg != "" {
+		if msg := integralProblem("default", floatText(nv.NumberValue), nv.NumberValue); msg != "" {
 			return &Error{Param: name, Msg: msg}
 		}
 	case v2pb.PARAMETER_TYPE_NUMBER:
@@ -156,15 +156,25 @@ func checkDefault(name string, spec *v2pb.ParameterSpec) error {
 }
 
 // integralProblem returns why f is not a whole number inside the range that a
-// float64 holds exactly, or "". what names the value in the message.
-func integralProblem(what string, f float64) string {
+// float64 holds exactly, or "". what names the value in the message, and text
+// is the value as the user wrote it.
+func integralProblem(what, text string, f float64) string {
 	if f != math.Trunc(f) || math.IsInf(f, 0) || math.IsNaN(f) {
-		return fmt.Sprintf("%s %v is not an integer", what, f)
+		return fmt.Sprintf("%s %s is not an integer", what, text)
 	}
 	if math.Abs(f) > maxSafeInteger {
-		return fmt.Sprintf("%s %.0f is outside ±%d", what, f, int64(maxSafeInteger))
+		return fmt.Sprintf("%s %s is outside ±%d", what, text, int64(maxSafeInteger))
 	}
 	return ""
+}
+
+// floatText writes f for a message: every digit of a whole number, else the
+// shortest form.
+func floatText(f float64) string {
+	if f == math.Trunc(f) && !math.IsInf(f, 0) {
+		return fmt.Sprintf("%.0f", f)
+	}
+	return fmt.Sprintf("%v", f)
 }
 
 // taskRef is one reference found in a task, with the field that holds it.
