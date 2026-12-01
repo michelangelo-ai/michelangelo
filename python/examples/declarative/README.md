@@ -429,7 +429,8 @@ digest of the tar with the digest in the pin.
 - Add the `michelangelo/uniflow-image` annotation. The ImageBuild step fails a
   run with no image. Every task runs in this image, so the image must hold the
   code of each `entry_point`.
-- Give each parameter a default. A run cannot set parameter values yet.
+- Give each parameter a default, or set `required: true`. A run must set
+  each required parameter.
 
 ### Trigger a run
 
@@ -441,6 +442,39 @@ Trigger a run by pipeline name:
 ```bash
 poetry run ma pipeline run -n declarative-test --name <pipeline>
 ```
+
+Set a parameter for one run with `--param NAME=VALUE`. You can repeat the
+flag:
+
+```bash
+poetry run ma pipeline run -n declarative-test --name <pipeline> \
+  --param epochs=5 --param tag=123 --param layers='[64,32]'
+```
+
+- `ma` splits each flag on the first `=` and sends the value as text in
+  `spec.input.parameter_map`.
+- `ma` reads the pipeline first. It rejects `--param` when the pipeline is not
+  declarative.
+- Add `--dry-run` to check the values without a run.
+
+The apiserver converts each value by the declared parameter type:
+
+| Type | Accepted text | Value of the task |
+|---|---|---|
+| `string` | Any text. The apiserver does not parse it. | The text. `123` gives `"123"`. |
+| `integer` | An integer with no leading zero, within ±(2^53-1), such as `5` or `-7`. `2.0` and `1e3` are rejected. | An int. |
+| `number` | A JSON number, such as `2` or `1.5e-3`. `NaN`, `Infinity`, and a value outside the float range are rejected. | A float. `2` gives `2.0`. |
+| `boolean` | `true` or `false`. | A bool. |
+| `list` | One JSON array. | A list. |
+| `dict` | One JSON object with no duplicate key. | A dict. |
+
+- A `list` or `dict` value replaces the whole default.
+- In a `list` or `dict` value, an integer with no fraction and no exponent must
+  be within ±(2^53-1). It reaches the task as an int. Other numbers reach the
+  task as floats. A float with no fraction, such as `2.0`, reaches the task
+  as `2`.
+- A `list` or `dict` value can nest 32 levels at most.
+- The resolved parameter values can have at most 256 KiB in JSON.
 
 You can also apply a PipelineRun file, such as `pipelines/run.yaml`:
 
@@ -458,11 +492,15 @@ rejects the run in these cases:
 | The flag is off. | `FAILED_PRECONDITION` |
 | The pipeline has no pin, or the pin does not equal a loaded release. | `FAILED_PRECONDITION` |
 | The workflow does not conform to the pinned release. | `INVALID_ARGUMENT` |
-| The run input sets `task_configs` or `workflow_config`. | `INVALID_ARGUMENT` |
-| The run input sets a non-empty `args`, `kw_args`, or `parameter_map`. | `INVALID_ARGUMENT` |
+| The run input sets a key other than `parameter_map`, `environ`, `args`, and `kw_args`. This includes `task_configs`, `workflow_config`, and a spelling error such as `parameterMap`. | `INVALID_ARGUMENT` |
+| The run input sets a non-empty `args` or `kw_args`. | `INVALID_ARGUMENT` |
 | The run input sets an `environ` key other than `LAST_SCHEDULE_TIMESTAMP`. | `INVALID_ARGUMENT` |
 | The run input sets `LAST_SCHEDULE_TIMESTAMP` to a value that is not a string. | `INVALID_ARGUMENT` |
-| A parameter has no default. | `INVALID_ARGUMENT` |
+| `parameter_map` is not a struct, or a value in it is not a string. | `INVALID_ARGUMENT` |
+| `parameter_map` names a parameter that the pipeline does not declare. | `INVALID_ARGUMENT` |
+| A `parameter_map` value does not convert to the parameter type. | `INVALID_ARGUMENT` |
+| `parameter_map` does not set a required parameter. | `INVALID_ARGUMENT` |
+| The resolved parameter values are larger than 256 KiB in JSON. | `INVALID_ARGUMENT` |
 
 A run of the latest revision of a pipeline uses the pin of the live pipeline.
 A run of an explicit `spec.revision` uses the pin of that revision. When the
@@ -471,7 +509,9 @@ makes a new revision.
 
 The apiserver does the same check when an update changes the inline spec, the
 pipeline or revision reference, or the input of a run. An update of other
-fields, such as `kill`, skips the check.
+fields, such as `kill`, skips the check. After the run starts, an update that
+changes the input of a declarative run fails with `FAILED_PRECONDITION`. The
+run reads its input only at start.
 
 ### Start failures
 
@@ -487,11 +527,18 @@ message:
 | Digest mismatch | `interpreter <version> does not match the digest in its pin` |
 | Spec does not decode | `cannot decode declarative spec: <error>` |
 | Spec has no interpreter argument form | `cannot build the interpreter arguments from the declarative spec`. The controller log holds the error. |
-| Run input is not supported | The message of the apiserver check, such as `parameter overrides are not supported yet` |
-| A parameter has no default | `parameter <name> is required; parameter overrides are not supported yet` |
+| Run input is not supported | The message of the apiserver check, such as `run input key "parameterMap" is not supported for declarative pipelines` |
+| A parameter value does not convert | The message of the apiserver check, such as `parameter "epochs": override "2.0" is not an integer` |
+| A required parameter has no value | `parameter "<name>": is required; set it in parameter_map` |
 
-The last two rows apply to a run that a client wrote directly to Kubernetes.
-The apiserver rejects these runs before it creates them.
+The controller checks the run input again, because it can see another spec
+than the apiserver check:
+
+- The apiserver can fail to read the pipeline. It then does not check the run.
+- A run by pipeline name with no latest revision runs the live pipeline. An
+  update of the pipeline between the trigger and the start can add a required
+  parameter or change a parameter type.
+- A client can write a run directly to Kubernetes.
 
 The step message names only the interpreter version. The controller writes the
 artifact path, the fetch error, the tar size, and the digests to its log, at
@@ -514,18 +561,20 @@ gives a previous schedule time:
 The value is a Unix time in seconds, as a string. It comes from the schedule,
 not from the previous run. The run environment gets the same value.
 
-The apiserver rejects a run of a declarative pipeline when the trigger
-parameters set any of these inputs:
+The trigger copies the `parameter_map` of the selected parameter set into the
+run input, as text. The apiserver converts each value by the parameter type,
+as for `ma pipeline run --param`.
 
-- `task_configs` or `workflow_config`.
-- A non-empty `args` or `kw_args`.
-- An `environ` key other than `LAST_SCHEDULE_TIMESTAMP`.
-- A non-empty `parameter_map`. The rejection message is `parameter overrides
-  are not supported yet`.
+The apiserver checks the trigger values only when the trigger fires, not when
+you create the trigger. A value that the apiserver rejects gives no run:
 
-Do not set these inputs on a trigger of a declarative pipeline. The trigger
-retries the create 5 times. In batch mode, the default, the trigger then logs
-the error and creates no run. In concurrent mode, the trigger fails.
+- The trigger retries the create 5 times.
+- In batch mode, the default, the trigger then logs `failed to run pipeline in
+  batch` with the error, and completes with no run.
+- In concurrent mode, the trigger fails.
+
+Check each parameter set with `ma pipeline run --dry-run --param ...` before
+you create the trigger.
 
 ## Clean up
 
