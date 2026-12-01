@@ -241,8 +241,11 @@ class Package:
         Args:
             file_obj: File-like object to write the tarball to.
             gzip_mtime: Timestamp for the gzip header. With None, gzip writes
-                the current time. With an integer, equal packages give equal
-                bytes.
+                the current time, so each build gives different bytes. With
+                an integer, equal packages give equal bytes and an equal
+                sha256. A declarative pipeline pins its interpreter tar by
+                that sha256, and the controller checks it before each run.
+                So a rebuild of the same files must not change the digest.
         """
         if gzip_mtime is None:
             with tarfile.open(fileobj=file_obj, mode="w:gz") as tar:
@@ -379,7 +382,9 @@ def build_star(main_file: Path, root: Path, main_function: str = "main") -> Pack
 
     Each file is named by its path relative to root, with a leading "/", and
     each relative load is rewritten to that name. So the same tree under two
-    roots gives the same package.
+    roots gives the same package. Without root, each load holds an absolute
+    path on the build machine, and the sha256 of the tar changes with the
+    checkout location.
 
     Args:
         main_file: The Starlark file that defines main_function.

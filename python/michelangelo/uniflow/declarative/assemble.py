@@ -282,6 +282,8 @@ def assemble(source_file: Path, root: Path, out_dir: Path) -> tuple:
     main_file.write_text(generate_main(source, build_dir, root))
 
     buf = BytesIO()
+    # The digest is the identity of the release. A fixed gzip timestamp makes
+    # it change only when the files change, not at each build.
     build_star(main_file, root).to_tarball(buf, gzip_mtime=0)
     tar_bytes = buf.getvalue()
     digest = "sha256:" + hashlib.sha256(tar_bytes).hexdigest()
