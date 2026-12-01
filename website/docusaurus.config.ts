@@ -56,6 +56,8 @@ const config: Config = {
           editUrl: 'https://github.com/michelangelo-ai/michelangelo/tree/main/website/',
         },
         blog: {
+          blogDescription:
+            'Announcements and updates from Michelangelo AI, the open-source machine learning platform for training, deploying, and monitoring models.',
           showReadingTime: false,
           blogSidebarCount: 0,
           postsPerPage: 'ALL',
