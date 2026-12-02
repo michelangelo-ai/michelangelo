@@ -187,7 +187,7 @@ kubectl --context <compute-context> -n default get pods -l ray.io/cluster=<clust
 kubectl --context <compute-context> -n default logs <head-pod-name>
 ```
 
-Terminal `RayCluster` and `RayJob` objects are moved out of etcd the same way as finished runs, so use these commands while the task is running.
+When metadata storage is on, as in the sandbox, terminal `RayCluster` and `RayJob` objects are moved out of etcd the same way as finished runs, so use these commands while the task is running. With metadata storage off, they stay in etcd.
 
 In the sandbox the control plane and the compute cluster can be the same Kubernetes cluster. The `michelangelo.api` and `ray.io` group suffixes keep the two sets of `rayclusters` and `rayjobs` apart. KubeRay's copies use the same names as Michelangelo AI's. `RayJob.status.dashboardUrl` links to the Ray dashboard, which is at `http://localhost:8265` in a sandbox created with `--create-compute-cluster`. See [Troubleshooting](../operator-guides/operations/troubleshooting.md) for more on diagnosing stuck jobs.
 
@@ -201,7 +201,7 @@ Unlike Ray, Spark work does not go through the scheduler. The SparkJob controlle
 kubectl get sparkjobs.michelangelo.api,sparkapplications -n default
 ```
 
-Unlike Ray objects, a finished `SparkJob` stays in etcd, so you can still inspect it after the task ends.
+A finished `SparkJob` stays in etcd even when metadata storage is on, so you can still inspect it after the task ends.
 
 Multi-cluster Spark is tracked in [#616](https://github.com/michelangelo-ai/michelangelo/issues/616).
 
