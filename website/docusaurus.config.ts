@@ -70,7 +70,7 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/michelangelo-logo-color-text.svg',
+    image: 'img/michelangelo-social-card.png',
     colorMode: {
       defaultMode: 'dark',
       disableSwitch: false,
