@@ -129,7 +129,7 @@ APIClient.set_header_provider(BearerHeaderProvider(id_token))
 APIClient.set_caller("my-pipeline")  # after set_header_provider, which replaces the provider
 ```
 
-Call `set_caller` last. `set_header_provider` replaces the provider along with any caller set on it, and the first call then raises `ValueError: caller is not set`.
+Call `set_caller` last. `set_header_provider` replaces the provider along with any caller set on it, and the first call then raises `ValueError: caller is not set`. Run these lines before any singleton call, and afterward reach services through `APIClient`, such as `APIClient.ProjectService`. A service object saved before `init()` keeps its plaintext connection but still picks up the new token, so it would send the token unencrypted.
 
 For how the server is configured, see [Authentication](../../operator-guides/setup/authentication.md).
 
