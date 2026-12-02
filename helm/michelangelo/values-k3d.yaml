@@ -62,9 +62,10 @@ apiserver:
   # OSS install, which should never guess a real environment).
   pipelineRunDefaults:
     environment: "development"
-  # Declarative pipelines stay off in the sandbox. To try them, set
-  # enabled=true, defaultInterpreter, and one --set-file per release. Escape
-  # each dot in a version:
+  # `ma sandbox create` and `ma sandbox sync` set these values. They publish
+  # the committed core-v0.1.0 release and turn the feature on, unless you pass
+  # --no-declarative. This default applies only to a direct `helm install`.
+  # To load a release by hand, escape each dot in the version:
   #   --set-file 'apiserver.declarative.releases.core-v1\.4\.2=core-v1.4.2.yaml'
   declarative:
     enabled: false
