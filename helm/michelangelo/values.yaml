@@ -273,6 +273,19 @@ apiserver:
   pipelineRunDefaults:
     environment: ""
 
+  # Credential-like literals in pipeline parameters (keys such as *_password,
+  # *_token, *_api_key with a literal value). Off by default.
+  #   warn: log the keys and paths (never the values) and count
+  #     secret_params.detected; requests still succeed.
+  #   enforce: reject Pipeline/TriggerRun create and update, and PipelineRun
+  #     create, with InvalidArgument. Run in warn first: existing pipelines
+  #     and triggers that hold such literals can no longer be updated or run.
+  # Quote "off" if you set it explicitly; YAML reads a bare off as false.
+  secretParams:
+    mode: "off"
+    # Optional link added to the rejection message, e.g. your secrets guide.
+    docsURL: ""
+
   # Declarative pipelines (manifest type DECLARATIVE). Off by default.
   # Off: the apiserver rejects DECLARATIVE creates and updates with
   #   FailedPrecondition.

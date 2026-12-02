@@ -12,6 +12,7 @@ import (
 	pipelineapihook "github.com/michelangelo-ai/michelangelo/go/components/pipeline/apihook"
 	pipelinerunapihook "github.com/michelangelo-ai/michelangelo/go/components/pipelinerun/apihook"
 	projectapihook "github.com/michelangelo-ai/michelangelo/go/components/project/apihook"
+	"github.com/michelangelo-ai/michelangelo/go/components/secretparams"
 	triggerrunapihook "github.com/michelangelo-ai/michelangelo/go/components/triggerrun/apihook"
 	"github.com/michelangelo-ai/michelangelo/go/logging"
 	v2pb "github.com/michelangelo-ai/michelangelo/proto-go/api/v2"
@@ -62,6 +63,9 @@ func opts() fx.Option {
 		fx.Invoke(func(logger *zap.Logger, apiHandler api.Handler, conf apihandler.Config) {
 			modelapihook.RegisterModelAPIHook(logger, apiHandler, conf.PipelineRunDefaultEnvironment)
 		}),
+		// Warn about or reject credential-like literals in pipeline parameters.
+		fx.Provide(secretparams.NewConfig),
+		fx.Invoke(secretparams.RegisterAPIHooks),
 		fx.Provide(pipelineapihook.NewConfig),
 		fx.Provide(pipelineapihook.NewDeclarative),
 		fx.Invoke(registerDeclarativeHook),

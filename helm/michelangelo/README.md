@@ -269,6 +269,8 @@ Top-level keys. See [`values.yaml`](./values.yaml) for the full annotated schema
 | `apiserver.port` | int | `15566` | no | gRPC port. |
 | `apiserver.service.type` | string | `ClusterIP` | no | `ClusterIP`, `NodePort`, or `LoadBalancer`. |
 | `apiserver.service.nodePort` | int | `null` | no | Required when `service.type=NodePort`. |
+| `apiserver.secretParams.mode` | string | `"off"` | no | `off`, `warn` or `enforce`. Detect credential-like literals in pipeline parameters (keys such as `*_password`, `*_token`, `*_api_key`). `warn` logs keys and paths only; `enforce` rejects the request with `InvalidArgument`. Run in `warn` before `enforce`. |
+| `apiserver.secretParams.docsURL` | string | `""` | no | Link added to the rejection message, e.g. your secrets guide. |
 | `apiserver.declarative.enabled` | bool | `false` | no | Accept DECLARATIVE pipelines. When off, the apiserver rejects them. If `crdSync.enableUpdate=false`, apply the updated Pipeline CRD before you turn it on. Otherwise Kubernetes drops `interpreterPin`. See [Declarative pipelines (alpha)](#declarative-pipelines-alpha). |
 | `apiserver.declarative.defaultInterpreter` | string | `""` | conditional | Release version that a new pipeline is pinned to when the request names no `interpreter_pin.version`. Required when `declarative.enabled=true`. |
 | `apiserver.declarative.releasesDir` | string | `/etc/michelangelo/declarative/releases` | no | Mount path of the releases ConfigMap. |

@@ -20,6 +20,13 @@ data:
         enableCRDUpdate: {{ .Values.apiserver.crdSync.enableUpdate }}
       pipelineRunDefaults:
         environment: {{ .Values.apiserver.pipelineRunDefaults.environment | default "" | quote }}
+      {{- with .Values.apiserver.secretParams }}
+      secretParams:
+        mode: {{ .mode | default "off" | quote }}
+        {{- with .docsURL }}
+        docsURL: {{ . | quote }}
+        {{- end }}
+      {{- end }}
       {{- with .Values.apiserver.declarative }}
       {{- if .enabled }}
       declarative:

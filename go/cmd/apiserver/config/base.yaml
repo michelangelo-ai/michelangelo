@@ -10,6 +10,9 @@ apiserver:
       project:
         versions: [v2]
         storageVersion: v2
+  # Credential-like literals in pipeline parameters: "off", warn or enforce.
+  secretParams:
+    mode: "off"
 
 k8s:
   qps: 300
