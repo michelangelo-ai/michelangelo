@@ -206,6 +206,32 @@ jobs:
           MICHELANGELO_EXAMPLES_IMAGE_TAG: ${{ inputs.michelangelo_examples_image || 'ghcr.io/michelangelo-ai/michelangelo-examples:california-housing' }}
           PYTHONPATH: ${{ github.workspace }}/integration-test
 
+      - name: Pull the declarative task image
+        if: ${{ !cancelled() }}
+        run: |
+          image="ghcr.io/michelangelo-ai/examples:${IMAGE_TAG}"
+          for node in $(docker ps --format '{{.Names}}' | grep -E '^k3d-michelangelo-sandbox-agent-[0-9]+$'); do
+            docker exec "$node" crictl pull "$image"
+          done
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag || 'main' }}
+
+      - name: Run declarative pipeline tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        continue-on-error: true
+        run: |
+          kubectl get deploy michelangelo-apiserver -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+          $GITHUB_WORKSPACE/python/.venv/bin/pytest -v -m declarative \
+            functional/api/test_api_declarative.py functional/cli/test_cli_declarative.py
+        working-directory: ${{ github.workspace }}/integration-test
+        env:
+          MA_API_SERVER: localhost:15566
+          MA_NAMESPACE: ma-declarative-test
+          MICHELANGELO_PYTHON_DIR: ${{ github.workspace }}/python
+          DECLARATIVE_TASK_IMAGE: ghcr.io/michelangelo-ai/examples:${{ inputs.image_tag || 'main' }}
+          PYTHONPATH: ${{ github.workspace }}/integration-test
+
       - name: Seed browser test data
         # Project + pipeline only (not models/deployments) - that's all the
         # browser tests reference. Both calls are cheap no-ops if the data
