@@ -54,6 +54,8 @@ class CreateFunctionTest(TestCase):
             include_experimental=[],
             create_compute_cluster=True,
             compute_cluster_name="test-compute-cluster",
+            declarative=False,
+            helm_workdir=None,
         )
 
         # Mock dependencies
@@ -115,6 +117,8 @@ class CreateFunctionTest(TestCase):
             include_experimental=[],
             create_compute_cluster=False,
             compute_cluster_name="test-compute-cluster",
+            declarative=False,
+            helm_workdir=None,
         )
 
         # Mock dependencies
@@ -177,6 +181,8 @@ class CreateFunctionTest(TestCase):
             include_experimental=[],
             create_compute_cluster=False,
             compute_cluster_name="test-compute-cluster",
+            declarative=False,
+            helm_workdir=None,
         )
 
         mock_check_output.return_value = b""

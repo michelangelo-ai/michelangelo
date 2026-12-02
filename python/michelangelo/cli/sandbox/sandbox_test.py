@@ -3,6 +3,7 @@
 import argparse
 import json
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -624,12 +625,17 @@ class SyncCadenceDomainTest(TestCase):
             patch.object(sandbox, "_sync_config_from_secret"),
             patch.object(sandbox, "_helm_ensure_repos"),
             patch.object(sandbox, "_build_helm_set_args", return_value=[]),
+            patch.object(sandbox, "declarative_helm_args", return_value=[]),
             patch.object(sandbox, "_helm_delete_services"),
             patch.object(sandbox, "_helm_adopt_orphaned_resources"),
             patch.object(sandbox, "_ensure_cadence_domain", calls.ensure),
             patch.object(sandbox, "_helm_wait", calls.wait),
         ):
-            sandbox._sync(argparse.Namespace(workflow="cadence"))
+            sandbox._sync(
+                argparse.Namespace(
+                    workflow="cadence", declarative=True, helm_workdir=None
+                )
+            )
         return calls
 
     def test_domain_registered_before_waiting_after_upgrade(self):
@@ -696,3 +702,161 @@ class HelmForceConflictsArgsTest(TestCase):
     def test_unparseable_version_omits_the_flag(self):
         """An unreadable version falls back to plain `helm upgrade`."""
         self.assertEqual(self._args(""), [])
+
+
+class DeclarativeArgumentsTest(TestCase):
+    """`--declarative` is on by default for `create` and `sync`."""
+
+    def _parse(self, *argv):
+        parser = argparse.ArgumentParser()
+        sandbox.init_arguments(parser)
+        return parser.parse_args(list(argv))
+
+    def test_default_is_on(self):
+        """Both commands publish the release unless told not to."""
+        for action in ("create", "sync"):
+            self.assertIs(self._parse(action).declarative, True)
+
+    def test_no_declarative_turns_it_off(self):
+        """`--no-declarative` sets the flag to False."""
+        for action in ("create", "sync"):
+            self.assertIs(self._parse(action, "--no-declarative").declarative, False)
+
+
+class DeclarativeHelmWiringTest(TestCase):
+    """Every helm call of `create` and `sync` gets the declarative args."""
+
+    _RELEASE_ARG = "apiserver.declarative.releases.core-v0\\.1\\.0"
+
+    def setUp(self):
+        """Start each test with empty call logs."""
+        self.events = []
+        self.helm_calls = []
+
+    def _fake_declarative(self, enabled, workdir):
+        self.events.append(("declarative", enabled))
+        if not enabled:
+            return ["--set", "apiserver.declarative.enabled=false"]
+        release = workdir / "core-v0.1.0.yaml"
+        release.write_text("version: core-v0.1.0\n")
+        return ["--set-file", f"{self._RELEASE_ARG}={release}"]
+
+    def _record_helm(self, args):
+        if args[0] != "helm" or args[1] not in ("upgrade", "install", "template"):
+            return
+        if "apiserver.declarative.enabled=false" in args:
+            self.helm_calls.append((args[1], "off"))
+            return
+        [release_arg] = [a for a in args if a.startswith(self._RELEASE_ARG)]
+        release = Path(release_arg.split("=", 1)[1])
+        self.helm_calls.append((args[1], release.read_text()))
+
+    def _fake_run(self, release_status):
+        def fake_run(args, **kwargs):
+            self._record_helm(args)
+            if args[:3] == ["k3d", "cluster", "get"]:
+                return Mock(returncode=0, stdout="", stderr="")
+            if args[:2] == ["helm", "status"]:
+                if release_status is None:
+                    return Mock(returncode=1, stdout="", stderr="not found")
+                status = {"info": {"status": release_status}, "version": 2}
+                return Mock(returncode=0, stdout=json.dumps(status), stderr="")
+            return Mock(returncode=0, stdout="", stderr="")
+
+        return fake_run
+
+    def _fake_exec(self, *args, **kwargs):
+        self._record_helm(list(args))
+
+    def _main(self, argv, release_status=None):
+        stubs = [
+            "_assert_command",
+            "_resolve_object_store",
+            "_check_object_store_backend",
+            "_ensure_mysql_running",
+            "_ensure_objectstore_service",
+            "_ensure_object_store_running",
+            "_refresh_mysql_schema",
+            "_ensure_credentials_secret",
+            "_kube_apply",
+            "_sync_config_from_secret",
+            "_helm_ensure_repos",
+            "_ensure_cadence_domain",
+            "_helm_wait",
+            "_create_bucket_setup",
+            "_import_log_persistence_images",
+            "_create_kuberay_operator",
+            "_create_spark_operator",
+            "_create_cadence_domain",
+            "_create_compute_cluster_crd",
+            "_apply_compute_cluster_rbac",
+            "_create_compute_cluster_secrets",
+        ]
+        with ExitStack() as stack:
+            for name in stubs:
+                stack.enter_context(patch.object(sandbox, name))
+            stack.enter_context(
+                patch.object(
+                    sandbox,
+                    "_kube_wait",
+                    side_effect=lambda **kw: self.events.append(("kube_wait",)),
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    sandbox, "declarative_helm_args", side_effect=self._fake_declarative
+                )
+            )
+            stack.enter_context(
+                patch.object(sandbox, "_exec", side_effect=self._fake_exec)
+            )
+            stack.enter_context(
+                patch.object(
+                    sandbox.subprocess,
+                    "run",
+                    side_effect=self._fake_run(release_status),
+                )
+            )
+            stack.enter_context(
+                patch.object(sandbox.subprocess, "check_output", return_value=b"")
+            )
+            sandbox.main(argv)
+
+    def test_create_publishes_after_the_bucket_job_and_feeds_every_helm_call(self):
+        """`create` waits for the bucket Job, then passes the release to helm."""
+        self._main(["create"])
+        self.assertEqual(
+            self.events, [("kube_wait",), ("declarative", True), ("kube_wait",)]
+        )
+        self.assertEqual(
+            self.helm_calls,
+            [
+                ("template", "version: core-v0.1.0\n"),
+                ("upgrade", "version: core-v0.1.0\n"),
+            ],
+        )
+
+    def test_sync_upgrade_passes_the_release_to_helm_upgrade(self):
+        """`sync` on a deployed release passes the release to `helm upgrade`."""
+        self._main(["sync"], release_status="deployed")
+        self.assertEqual(self.events, [("declarative", True)])
+        self.assertEqual(self.helm_calls, [("upgrade", "version: core-v0.1.0\n")])
+
+    def test_sync_reinstall_passes_the_release_to_every_helm_call(self):
+        """`sync` on a missing release passes it to both pre-checks and install."""
+        self._main(["sync"])
+        self.assertEqual(self.events, [("declarative", True)])
+        self.assertEqual(
+            self.helm_calls,
+            [
+                ("template", "version: core-v0.1.0\n"),
+                ("template", "version: core-v0.1.0\n"),
+                ("install", "version: core-v0.1.0\n"),
+            ],
+        )
+
+    def test_no_declarative_reaches_helm_upgrade(self):
+        """`sync --no-declarative` turns the feature off in `helm upgrade`."""
+        self._main(["sync", "--no-declarative"], release_status="deployed")
+        self.assertEqual(self.events, [("declarative", False)])
+        self.assertEqual(self.helm_calls, [("upgrade", "off")])
