@@ -159,3 +159,8 @@ jobs:
             echo "Build failed. Check the build step logs for details."
           fi
           exit 1
+
+      - name: Check old trailing-slash URL still has the page
+        run: |
+          cmp build/docs/getting-started/overview.html \
+            build/docs/getting-started/overview/index.html
