@@ -4,7 +4,7 @@ last_verified: 2026-09-22
 
 # Running Uniflow Pipelines
 
-This guide covers how to run Uniflow pipelines locally and remotely.
+This guide covers how to run [Uniflow](../../getting-started/glossary.md#uniflow) pipelines locally and remotely.
 
 ## What you'll learn
 
@@ -14,7 +14,7 @@ This guide covers how to run Uniflow pipelines locally and remotely.
 
 ## Prerequisites
 
-- **A running sandbox environment** — Remote execution requires a local Kubernetes cluster. Follow the [Sandbox Setup](../../getting-started/sandbox-setup.md) guide if you haven't done this yet.
+- **A running [sandbox](../../getting-started/glossary.md#sandbox) environment** — Remote execution requires a local Kubernetes cluster. Follow the [Sandbox Setup](../../getting-started/sandbox-setup.md) guide if you haven't done this yet.
 - **Python 3.11+ and Poetry installed** — See the [Sandbox Setup prerequisites](../../getting-started/sandbox-setup.md#prerequisites).
 - **A Uniflow workflow defined** — See [Getting Started with ML Pipelines](../getting-started/getting-started.md) for a walkthrough of defining tasks and workflows.
 - **Docker** — Required for building images used in remote execution.
@@ -163,7 +163,10 @@ kubectl get pods -n ray-system
 kubectl logs michelangelo-worker
 kubectl describe pod michelangelo-worker
 
-# Delete and restart for partial pod failure
+# Delete and restart the object store for partial pod failure (SeaweedFS, the default)
+kubectl delete pod seaweedfs
+kubectl apply -f michelangelo/cli/sandbox/resources/weed-server.yaml
+# With --object-store minio, restart MinIO instead
 kubectl delete pod minio
 kubectl apply -f michelangelo/cli/sandbox/resources/minio.yaml
 

@@ -109,11 +109,48 @@ def get_input_hash(args, kwargs):
     input_hash = hashlib.blake2b_hex(args + kwargs, digest_size = 16)
     return input_hash
 
-def get_cache_enabled(cache_enabled, task_name):
+def get_cache_enabled(cache_enabled, task_name, namespace, task_path):
+    """
+    Get the effective cache_enabled value for the task.
+
+    An explicit True is always honored as-is. A declared/defaulted False is
+    checked against a live backend decision first: Temporal Reset (used for
+    manual retry) replays a workflow forward with the SAME env it was
+    started with, so a retry can't flip CACHE_ENABLED for the run it resets.
+    The backend decision runs at the activity boundary, which - unlike the
+    frozen env - re-executes with live state after a Reset, letting it tell
+    the exact retried task to keep caching off (real re-execution) while
+    every other task swept up by the reset boundary gets it turned on
+    (replay from its own prior CachedOutput). When there's no active retry,
+    the backend reports no override and this falls back to the existing
+    env-based default, unchanged.
+
+    Args:
+        cache_enabled: the declared cache_enabled value for the task
+        task_name: the name of the task
+        namespace: the namespace of the task's pipeline run
+        task_path: the path of the task
+    Returns:
+        (final_cache_enabled, first_activity_id): whether caching is enabled for
+        this task, and the ID of the backend decision activity ("" when the
+        backend wasn't consulted). Tasks must report that ID as their first
+        activity: it is the reset anchor for a manual retry, so the retry
+        replays from before this decision and the retried task re-decides live
+        (cache off) - the same per-task disable resume_from applies via
+        CACHE_ENABLED_<task>=false - instead of inheriting a stale decision.
+    """
     if cache_enabled:
-        return cache_enabled
+        return (cache_enabled, "")
+    retry_decision = cachedoutput.should_override_cache_for_retry(
+        namespace = namespace,
+        task_path = task_path,
+        task_name = task_name,
+    )
+    first_activity_id = retry_decision.get("activity_id", "")
+    if retry_decision.get("has_override", False):
+        return (retry_decision.get("use_cache", False), first_activity_id)
     cache_enabled = os.environ.get("{}_{}".format(CACHE_ENABLED_ENV, task_name), os.environ.get(CACHE_ENABLED_ENV, CACHE_ENABLED_FALSE))
-    return cache_enabled == CACHE_ENABLED_TRUE
+    return (cache_enabled == CACHE_ENABLED_TRUE, first_activity_id)
 
 #Get the cache version for the task.
 #   Args:
@@ -478,7 +515,7 @@ def build_spark_crd_job(
                 "spark.peloton.driver.docker.image": image,
                 "spark.peloton.executor.docker.image": image,
                 "spark.peloton.usecrets.enable": "true",
-                "spark.sql.optimizer.excludedRules": "org.apache.spark.sql.catalyst.optimizer.MergeScalarSubqueries",
+                "spark.sql.optimizer.excludedRules": "org.apache.spark.sql.catalyst.optimizer.MergeScalarSubqueries,org.apache.spark.sql.catalyst.optimizer.MergeSubplans",
                 "spark.sql.adaptive.enabled": "false",
                 "spark.driver.extraJavaOptions": "-Dcontainer.log.enableTerraBlobIntegration=true",
                 "spark.executor.extraJavaOptions": "-Dcontainer.log.enableTerraBlobIntegration=true",
@@ -490,7 +527,7 @@ def build_spark_crd_job(
             "scheduling": {
                 "preemptible": preemptible,
             },
-            "sparkVersion": "3.5.5",
+            "sparkVersion": "4.2.0",
         },
     }
 
@@ -625,7 +662,8 @@ def execute_spark_crd_job(
         retry_attempt_id,
         total_retry_attempt,
         job_label,
-        log_url_prefix):
+        log_url_prefix,
+        first_activity_id = ""):
     """
     Submit a SparkJob CRD and sense it through to a terminal state, shared by
     spark_task and scala_task.
@@ -640,6 +678,9 @@ def execute_spark_crd_job(
         total_retry_attempt: the total number of attempts
         job_label: "Spark" or "Scala", used verbatim in print/report messages
         log_url_prefix: the configured log URL prefix for this job type
+        first_activity_id: the cache decision activity id when one ran (see
+            get_cache_enabled); it becomes the step's retry reset anchor. Empty
+            means anchor on the job creation activity instead.
     Returns:
         (job_state, terminated_job) tuple
     """
@@ -654,7 +695,10 @@ def execute_spark_crd_job(
     spark_job_response = spark.create_job(spark_crd_job)
 
     created_spark_job = spark_job_response["sparkJob"]
-    first_activity_id = spark_job_response["activityId"]
+
+    # The retry reset anchor: the cache decision activity when one ran, else the
+    # job creation (explicit cache_enabled=True never consults the backend).
+    first_activity_id = first_activity_id or spark_job_response["activityId"]
 
     print("{} | first activity ID:".format(log_prefix), first_activity_id)
 
@@ -699,8 +743,13 @@ def execute_spark_crd_job(
 
     # register the check function to be called at the end of the workflow.
     # this is to ensure that the task state is reported correctly even if the
-    # workflow is killed
-    atexit.register(check_spark_crd_job_final_state_at_workflow_exit, created_spark_job, task_name, task_path, start_time_formatted_str, retry_attempt_id, first_activity_id, job_label, log_url_prefix)
+    # workflow is killed. atexit.unregister removes the first hook with the same
+    # function value, so a closure per call keeps concurrent tasks from removing
+    # each other's hooks.
+    def check_this_job_at_exit():
+        check_spark_crd_job_final_state_at_workflow_exit(created_spark_job, task_name, task_path, start_time_formatted_str, retry_attempt_id, first_activity_id, job_label, log_url_prefix)
+
+    atexit.register(check_this_job_at_exit)
 
     # sensor spark job until it is running and driver log url is available
     running_job = spark.sensor_job(job = created_spark_job, assert_condition_type = spark.running_condition_type)
@@ -725,7 +774,15 @@ def execute_spark_crd_job(
     terminated_job = spark.sensor_job(job = created_spark_job)
     print("{} | job terminated. ns:".format(log_prefix), namespace, "task_name:", task_name)
     job_state = report_spark_crd_job_terminated(terminated_job, task_name, task_path, start_time_formatted_str, retry_attempt_id, first_activity_id, job_label, log_url_prefix, job_name = spark_job_name)
-    if job_state == TASK_STATE_SUCCEEDED:
-        atexit.unregister(check_spark_crd_job_final_state_at_workflow_exit)
+
+    # A hook that stays reports this job again at workflow exit and fails the
+    # workflow if the job failed. That is wrong after a retry succeeded. Only
+    # the last failed attempt keeps its hook: the hook puts the failure
+    # reason and the driver url in the workflow error. A job that the sensor
+    # never read also keeps its hook, because it can still run.
+    last_attempt_failed = job_state == TASK_STATE_FAILED and retry_attempt_id >= total_retry_attempt
+    state_known = type(terminated_job) == "dict"
+    if state_known and job_state in (TASK_STATE_SUCCEEDED, TASK_STATE_KILLED, TASK_STATE_FAILED) and not last_attempt_failed:
+        atexit.unregister(check_this_job_at_exit)
 
     return (job_state, terminated_job)

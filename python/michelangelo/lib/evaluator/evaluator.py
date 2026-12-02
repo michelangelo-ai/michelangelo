@@ -1,6 +1,6 @@
-"""TorchMetrics-based evaluator driven by :class:`EvaluatorConfig`.
+"""TorchMetrics-based evaluator driven by `EvaluatorConfig`.
 
-:class:`TorchMetricEvaluator` groups the configured metrics into TorchMetrics
+`TorchMetricEvaluator` groups the configured metrics into TorchMetrics
 ``MetricCollection``s keyed by the data they need, then evaluates a pandas
 DataFrame against all of them in one pass.
 """
@@ -38,6 +38,22 @@ _logger = logging.getLogger(__name__)
 
 _AGGREGATION_METRICS = (MeanMetric, SumMetric, MinMetric, MaxMetric)
 
+# Result keys, next to each embedding metric's value, for the rows it scored and
+# their dimension. Not metrics: the evaluator task moves them into their own
+# table.
+SCORED_ROWS_PREFIX = "_scored_rows/"
+SCORED_DIM_PREFIX = "_scored_dim/"
+
+
+def _scoring_details(collection: Any) -> dict[str, Any]:
+    """Rows each embedding metric of ``collection`` scored, and their dimension."""
+    details: dict[str, Any] = {}
+    for name, metric in collection.items():
+        if getattr(metric, "scored_rows", None) is not None:
+            details[SCORED_ROWS_PREFIX + name] = metric.scored_rows
+            details[SCORED_DIM_PREFIX + name] = metric.scored_dim
+    return details
+
 
 def _is_aggregation_only(collection: Any, target_dtype: torch.dtype | None) -> bool:
     """Report whether every metric in a collection consumes predictions only.
@@ -70,15 +86,21 @@ def _update_collection(
 
     Args:
         collection: The ``MetricCollection`` to update.
-        data: Tensors from :func:`extract_data_for_collection`.
+        data: Tensors from `extract_data_for_collection`.
         target_dtype: The collection's resolved target dtype; ``None`` when
             no targets tensor was extracted.
     """
     extra_kwargs = data.get("extra_cols", {})
 
     if _is_aggregation_only(collection, target_dtype):
+        # Embedding collections carry entity IDs, for the metrics that sample by
+        # them.
+        ids = data.get("ids")
         for metric in collection.values():
-            metric.update(data["predictions"])
+            if ids is not None and "ids" in inspect.signature(metric.update).parameters:
+                metric.update(data["predictions"], ids=ids)
+            else:
+                metric.update(data["predictions"])
         return
 
     has_custom_metric = any(
@@ -143,7 +165,7 @@ class TorchMetricEvaluator:
         """Initialize the evaluator.
 
         Args:
-            config: An :class:`EvaluatorConfig`, a dict in the same shape, or a
+            config: An `EvaluatorConfig`, a dict in the same shape, or a
                 path to a YAML config file.
 
         Raises:
@@ -221,6 +243,7 @@ class TorchMetricEvaluator:
             del data  # Free the tensors now that the update has consumed them.
 
             results.update(_scalarize(collection.compute()))
+            results.update(_scoring_details(collection))
             # Free internal state; retrieval metrics hold every sample.
             collection.reset()
 
@@ -230,7 +253,7 @@ class TorchMetricEvaluator:
         """Compute every collection from its currently accumulated state.
 
         Use this when collections were updated incrementally rather than through
-        :meth:`evaluate`.
+        `evaluate`.
 
         Returns:
             Metric name -> computed value.
@@ -245,6 +268,7 @@ class TorchMetricEvaluator:
                         "metric=%s state=%s", name, metric_state_for_logging(metric)
                     )
             results.update(_scalarize(collection.compute()))
+            results.update(_scoring_details(collection))
 
         return results
 
@@ -348,10 +372,10 @@ class TorchMetricEvaluator:
 def create_evaluator(
     config: EvaluatorConfig | dict[str, Any] | str | Path,
 ) -> TorchMetricEvaluator:
-    """Create a :class:`TorchMetricEvaluator`.
+    """Create a `TorchMetricEvaluator`.
 
     Args:
-        config: An :class:`EvaluatorConfig`, a dict in the same shape, or a path
+        config: An `EvaluatorConfig`, a dict in the same shape, or a path
             to a YAML config file.
 
     Returns:

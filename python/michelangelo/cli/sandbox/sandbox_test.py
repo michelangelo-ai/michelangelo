@@ -1,6 +1,7 @@
 """Scenario-level tests for `ma sandbox snapshot`."""
 
 import argparse
+import json
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -555,3 +556,143 @@ class ObjectStoreSyncCreateFlowTest(TestCase):
         mysql.assert_not_called()
         service.assert_not_called()
         running.assert_not_called()
+
+
+class EnsureCadenceDomainTest(TestCase):
+    """Test cases for `_ensure_cadence_domain`."""
+
+    def test_registers_domain_for_cadence(self):
+        """The cadence engine gets its domain registered."""
+        with patch.object(sandbox, "_create_cadence_domain") as mock_create:
+            sandbox._ensure_cadence_domain(argparse.Namespace(workflow="cadence"))
+        mock_create.assert_called_once()
+
+    def test_skips_registration_for_temporal(self):
+        """Temporal has no Cadence domain to register."""
+        with patch.object(sandbox, "_create_cadence_domain") as mock_create:
+            sandbox._ensure_cadence_domain(argparse.Namespace(workflow="temporal"))
+        mock_create.assert_not_called()
+
+
+class CreateCadenceDomainTest(TestCase):
+    """Test cases for `_create_cadence_domain` idempotency."""
+
+    def test_already_registered_domain_is_not_an_error(self):
+        """A domain that already exists is skipped without retrying or exiting."""
+        with (
+            patch.object(sandbox, "_exec"),
+            patch.object(sandbox.subprocess, "run") as mock_run,
+            patch.object(sandbox.time, "sleep") as mock_sleep,
+        ):
+            mock_run.return_value = Mock(
+                returncode=1, stdout="", stderr="Domain already exists"
+            )
+            sandbox._create_cadence_domain([])
+
+        mock_run.assert_called_once()
+        mock_sleep.assert_not_called()
+
+
+class SyncCadenceDomainTest(TestCase):
+    """Test cases for domain registration in `ma sandbox sync`."""
+
+    def _run_sync(self, helm_status_stdout: str) -> Mock:
+        """Run `_sync` against a mocked cluster, returning an ordered call log."""
+        calls = Mock()
+        run_results = {
+            "cluster": Mock(returncode=0, stdout=""),
+            "status": Mock(returncode=0, stdout=helm_status_stdout),
+        }
+
+        def fake_run(args, **_):
+            return run_results[
+                "status" if args[:2] == ["helm", "status"] else "cluster"
+            ]
+
+        with (
+            patch.object(sandbox.subprocess, "run", side_effect=fake_run),
+            patch.object(sandbox, "_exec"),
+            patch.object(sandbox, "_resolve_object_store", return_value="seaweedfs"),
+            patch.object(sandbox, "_check_object_store_backend"),
+            patch.object(sandbox, "_warn_if_minio"),
+            patch.object(sandbox, "_ensure_mysql_running"),
+            patch.object(sandbox, "_ensure_objectstore_service"),
+            patch.object(sandbox, "_ensure_object_store_running"),
+            patch.object(sandbox, "_refresh_mysql_schema"),
+            patch.object(sandbox, "_ensure_credentials_secret"),
+            patch.object(sandbox, "_kube_apply"),
+            patch.object(sandbox, "_sync_config_from_secret"),
+            patch.object(sandbox, "_helm_ensure_repos"),
+            patch.object(sandbox, "_build_helm_set_args", return_value=[]),
+            patch.object(sandbox, "_helm_delete_services"),
+            patch.object(sandbox, "_helm_adopt_orphaned_resources"),
+            patch.object(sandbox, "_ensure_cadence_domain", calls.ensure),
+            patch.object(sandbox, "_helm_wait", calls.wait),
+        ):
+            sandbox._sync(argparse.Namespace(workflow="cadence"))
+        return calls
+
+    def test_domain_registered_before_waiting_after_upgrade(self):
+        """A healthy release upgrade registers the domain before the wait."""
+        calls = self._run_sync('{"version":1,"info":{"status":"deployed"}}')
+        names = [c[0] for c in calls.mock_calls]
+        self.assertEqual(names, ["ensure", "wait"])
+
+    def test_domain_registered_before_waiting_after_reinstall(self):
+        """A failed release is reinstalled and still gets the domain registered."""
+        calls = self._run_sync('{"version":1,"info":{"status":"failed"}}')
+        names = [c[0] for c in calls.mock_calls]
+        self.assertEqual(names, ["ensure", "wait"])
+
+
+class HelmReleaseUpgradableTest(TestCase):
+    """Test cases for the in-place upgrade check used by `ma sandbox sync`."""
+
+    def _upgradable(self, returncode: int, status: str = "", version: int = 1):
+        stdout = json.dumps({"version": version, "info": {"status": status}})
+        with patch.object(sandbox.subprocess, "run") as mock_run:
+            mock_run.return_value = Mock(returncode=returncode, stdout=stdout)
+            return sandbox._helm_release_upgradable()
+
+    def test_deployed_release_is_upgradable(self):
+        """A `deployed` release is upgraded in place."""
+        self.assertTrue(self._upgradable(0, "deployed", version=1))
+
+    def test_failed_upgrade_is_upgradable(self):
+        """A release left `failed` by an upgrade (revision > 1) is upgraded in place."""
+        self.assertTrue(self._upgradable(0, "failed", version=3))
+
+    def test_failed_first_install_is_reinstalled(self):
+        """A `failed` first install has nothing to preserve."""
+        self.assertFalse(self._upgradable(0, "failed", version=1))
+
+    def test_other_statuses_are_reinstalled(self):
+        """Pending and uninstalled releases are not upgraded in place."""
+        for status in ("pending-install", "pending-upgrade", "uninstalled"):
+            with self.subTest(status=status):
+                self.assertFalse(self._upgradable(0, status, version=2))
+
+    def test_missing_release_is_not_upgradable(self):
+        """`helm status` failing means there is no release to upgrade."""
+        self.assertFalse(self._upgradable(1))
+
+
+class HelmForceConflictsArgsTest(TestCase):
+    """Test cases for gating `--force-conflicts` on the Helm major version."""
+
+    def _args(self, version_stdout: str):
+        with patch.object(sandbox.subprocess, "run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout=version_stdout)
+            return sandbox._helm_force_conflicts_args()
+
+    def test_helm_4_gets_the_flag(self):
+        """Helm 4 applies server-side and supports `--force-conflicts`."""
+        self.assertEqual(self._args("v4.2.2\n"), ["--force-conflicts"])
+
+    def test_helm_3_does_not(self):
+        """Helm 3 has no such flag and would reject the upgrade."""
+        self.assertEqual(self._args("v3.22.0\n"), [])
+
+    def test_unparseable_version_omits_the_flag(self):
+        """An unreadable version falls back to plain `helm upgrade`."""
+        self.assertEqual(self._args(""), [])

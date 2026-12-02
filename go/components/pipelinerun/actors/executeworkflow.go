@@ -3,7 +3,9 @@ package actors
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gogo/protobuf/jsonpb"
@@ -352,6 +354,17 @@ func (a *ExecuteWorkflowActor) Run(ctx context.Context, pipelineRun *v2.Pipeline
 		}
 
 		workflowExecution, err := a.StartWorkflow(ctx, pipelineRun, taskList)
+		var startErr *startError
+		if errors.As(err, &startErr) {
+			logger.Warn("cannot start declarative run", append([]zap.Field{zap.String("message", startErr.stepMessage)}, startErr.logFields...)...)
+			executeWorkflowStep.State = v2.PIPELINE_RUN_STEP_STATE_FAILED
+			executeWorkflowStep.Message = startErr.stepMessage
+			executeWorkflowStep.EndTime = pbtypes.TimestampNow()
+			return &apipb.Condition{
+				Type:   ExecuteWorkflowType,
+				Status: apipb.CONDITION_STATUS_FALSE,
+			}, nil
+		}
 		if err != nil {
 			logger.Error("failed to start workflow",
 				zap.Error(err),
@@ -458,18 +471,30 @@ func (a *ExecuteWorkflowActor) processJobTermination(ctx context.Context, pipeli
 //
 // Returns the workflow execution details (ID and RunID) or an error if startup fails.
 func (a *ExecuteWorkflowActor) StartWorkflow(ctx context.Context, pipelineRun *v2.PipelineRun, taskList string) (*clientInterfaces.WorkflowExecution, error) {
-	args, kwArgs, envs, err := getWorkflowInputs(pipelineRun)
-	if err != nil {
-		return nil, fmt.Errorf("get workflow inputs for pipeline run %s/%s: %w", pipelineRun.Namespace, pipelineRun.Name, err)
-	}
-	err = a.addTaskCacheEnv(ctx, pipelineRun, envs)
-	if err != nil {
-		return nil, fmt.Errorf("failed to add task cache env: %w", err)
-	}
+	var tarContent []byte
+	var args, kwArgs []interface{}
+	var envs map[string]interface{}
+	var err error
 	pipeline := pipelineRun.Status.SourcePipeline.Pipeline
-	tarContent, err := a.blobStore.Get(ctx, pipeline.Spec.Manifest.UniflowTar)
-	if err != nil {
-		return nil, fmt.Errorf("get tar content for pipeline %s/%s: %w", pipeline.Namespace, pipeline.Name, err)
+	if pipeline.Spec.Manifest.GetType() == v2.PIPELINE_MANIFEST_TYPE_DECLARATIVE {
+		tarContent, args, envs, err = a.declarativeStart(ctx, pipelineRun)
+		if err != nil {
+			return nil, err
+		}
+		kwArgs = []interface{}{}
+	} else {
+		args, kwArgs, envs, err = getWorkflowInputs(pipelineRun)
+		if err != nil {
+			return nil, fmt.Errorf("get workflow inputs for pipeline run %s/%s: %w", pipelineRun.Namespace, pipelineRun.Name, err)
+		}
+		err = a.addTaskCacheEnv(ctx, pipelineRun, envs)
+		if err != nil {
+			return nil, fmt.Errorf("failed to add task cache env: %w", err)
+		}
+		tarContent, err = a.blobStore.Get(ctx, pipeline.Spec.Manifest.UniflowTar)
+		if err != nil {
+			return nil, fmt.Errorf("get tar content for pipeline %s/%s: %w", pipeline.Namespace, pipeline.Name, err)
+		}
 	}
 
 	workflowExecution, err := a.workflowClient.StartWorkflow(
@@ -504,14 +529,11 @@ func getWorkflowInputs(pipelineRun *v2.PipelineRun) ([]interface{}, []interface{
 
 	var args []interface{} = []interface{}{}
 	var kwArgs []interface{} = []interface{}{}
-	var envs map[string]interface{} = make(map[string]interface{})
+	base := baseEnv(pipelineRun)
 
-	// Set default UF_STORAGE_URL if not provided in pipeline config
-	if pipelineRun.Spec.WorkspaceRootDir != "" {
-		envs["UF_STORAGE_URL"] = pipelineRun.Spec.WorkspaceRootDir
-	} else {
-		envs["UF_STORAGE_URL"] = DefaultWorkSpaceRootURL
-	}
+	// UF_STORAGE_URL is a default that the manifest and the run input can
+	// override. The other base variables name the run and always win.
+	envs := map[string]interface{}{ufStorageURLEnv: base[ufStorageURLEnv]}
 
 	// Apply dynamic parameters from pipelineRun.Spec.Input to override pipeline manifest
 	if pipelineConfigMap != nil {
@@ -556,13 +578,32 @@ func getWorkflowInputs(pipelineRun *v2.PipelineRun) ([]interface{}, []interface{
 		args, kwArgs = extractWorkflowInputs(pipelineConfigMap, envs)
 	}
 
-	envs["MA_NAMESPACE"] = pipelineRun.Namespace
-	envs["MA_PIPELINE_RUN_NAME"] = pipelineRun.Name
-	if executionTs, ok := pipelineRun.Labels[triggerworkflow.PipelineRunExecutionTimestampLabel]; ok {
-		envs["STARLARK_TIME"] = "unix:" + executionTs
+	for k, v := range base {
+		if k != ufStorageURLEnv {
+			envs[k] = v
+		}
 	}
 	addTaskImageToEnv(pipelineRun, envs)
 	return args, kwArgs, envs, nil
+}
+
+const ufStorageURLEnv = "UF_STORAGE_URL"
+
+// baseEnv returns the environment that every run gets: the storage root, the
+// run namespace and name, and the trigger execution time when it is set.
+func baseEnv(pipelineRun *v2.PipelineRun) map[string]interface{} {
+	envs := map[string]interface{}{
+		ufStorageURLEnv:        DefaultWorkSpaceRootURL,
+		"MA_NAMESPACE":         pipelineRun.Namespace,
+		"MA_PIPELINE_RUN_NAME": pipelineRun.Name,
+	}
+	if pipelineRun.Spec.WorkspaceRootDir != "" {
+		envs[ufStorageURLEnv] = pipelineRun.Spec.WorkspaceRootDir
+	}
+	if executionTs, ok := pipelineRun.Labels[triggerworkflow.PipelineRunExecutionTimestampLabel]; ok {
+		envs["STARLARK_TIME"] = "unix:" + executionTs
+	}
+	return envs
 }
 
 // extractWorkflowInputs extracts workflow inputs (args and kw_args) from pipeline config.
@@ -795,6 +836,8 @@ func (a *ExecuteWorkflowActor) constructPipelineRunStepInfo(ctx context.Context,
 
 	// Construct PipelineRunStepInfo for each task
 	orderedStepInfo := []*v2.PipelineRunStepInfo{}
+	// Keyed by task name, so interleaved concurrent calls of the same task (e.g. batch_run or
+	// for-each with the same alias) share one step and can mix their retry attempts.
 	stepMap := make(map[string]*v2.PipelineRunStepInfo)
 	stepOrder := []string{}
 
@@ -837,6 +880,9 @@ func (a *ExecuteWorkflowActor) constructPipelineRunStepInfo(ctx context.Context,
 	return orderedStepInfo, nil
 }
 
+// mergePipelineRunStepInfo merges the latest task progress for a task into its existing step info.
+// Attempt IDs and per-attempt driver URLs accumulate across retries, and when a new retry attempt
+// starts, the previous attempt is preserved in AttemptDetails.
 func mergePipelineRunStepInfo(oldStepInfo *v2.PipelineRunStepInfo, newStepInfo *v2.PipelineRunStepInfo) *v2.PipelineRunStepInfo {
 	mergedStepInfo := proto.Clone(newStepInfo).(*v2.PipelineRunStepInfo)
 
@@ -850,6 +896,7 @@ func mergePipelineRunStepInfo(oldStepInfo *v2.PipelineRunStepInfo, newStepInfo *
 	// If the latest attempt ID ALREADY exists in the old step info, update the driver URL
 	// If the latest attempt ID DOES NOT exist in the old step info, append the new attempt ID and driver URL
 
+	mergedStepInfo.AttemptDetails = oldStepInfo.AttemptDetails
 	if attemptIDAlreadyExists(oldStepInfo, newStepInfo) {
 		mergedStepInfo.AttemptIds = oldStepInfo.AttemptIds
 		mergedStepInfo.Resources = oldStepInfo.Resources
@@ -859,6 +906,13 @@ func mergePipelineRunStepInfo(oldStepInfo *v2.PipelineRunStepInfo, newStepInfo *
 	} else { // If the new attempt ID does not exist in the old step info, append the new driver URL to the old step info
 		mergedStepInfo.Resources = append(oldStepInfo.Resources, newStepInfo.Resources...)
 		mergedStepInfo.AttemptIds = append(oldStepInfo.AttemptIds, newStepInfo.AttemptIds...)
+		// A new task-level retry attempt started: oldStepInfo holds the final state of the
+		// previous attempt, so preserve it in AttemptDetails before it is overwritten. Retries only
+		// follow a failure; a new attempt ID after any other state is a separate call of the same task.
+		if len(oldStepInfo.AttemptIds) > 0 && len(newStepInfo.AttemptIds) > 0 &&
+			oldStepInfo.State == v2.PIPELINE_RUN_STEP_STATE_FAILED {
+			mergedStepInfo.AttemptDetails = append(oldStepInfo.AttemptDetails, taskAttemptSnapshot(oldStepInfo))
+		}
 	}
 	// Make sure we don't overwrite activity ID if it already exists
 	if oldStepInfo.ActivityId != "" {
@@ -873,6 +927,48 @@ func mergePipelineRunStepInfo(oldStepInfo *v2.PipelineRunStepInfo, newStepInfo *
 	}
 
 	return mergedStepInfo
+}
+
+// taskAttemptSnapshot records the latest attempt of a task step for its retry history. It keeps only
+// the attempt's metadata (state, message, logs, end time and that attempt's driver URL) and drops
+// inputs, outputs and the cumulative attempt lists, so the history stays small as retries add up.
+// StartTime and ActivityId are copied from the step, so they are the task's first start time and
+// activity ID unless the plugin reports them per attempt.
+func taskAttemptSnapshot(step *v2.PipelineRunStepInfo) *v2.AttemptDetails {
+	attemptID := step.AttemptIds[len(step.AttemptIds)-1]
+	snapshot := &v2.PipelineRunStepInfo{
+		Name:        step.Name,
+		DisplayName: step.DisplayName,
+		State:       step.State,
+		Message:     truncateAttemptMessage(step.Message),
+		LogUrl:      step.LogUrl,
+		StartTime:   step.StartTime,
+		EndTime:     step.EndTime,
+		ActivityId:  step.ActivityId,
+		AttemptIds:  []string{attemptID},
+	}
+	if n := len(step.Resources); n > 0 {
+		snapshot.Resources = []*v2.PipelineRunResource{step.Resources[n-1]}
+	}
+	return &v2.AttemptDetails{AttemptId: attemptID, StepInfo: snapshot}
+}
+
+const (
+	// maxAttemptMessageHeadBytes and maxAttemptMessageTailBytes cap the message kept per attempt
+	// snapshot. The tail is longer because failure messages usually end with the log tail.
+	maxAttemptMessageHeadBytes = 1024
+	maxAttemptMessageTailBytes = 3072
+	attemptMessageTruncated    = "\n...[truncated]...\n"
+)
+
+// truncateAttemptMessage bounds a message by keeping its start and end, without splitting a UTF-8 character.
+func truncateAttemptMessage(msg string) string {
+	if len(msg) <= maxAttemptMessageHeadBytes+maxAttemptMessageTailBytes {
+		return msg
+	}
+	head := strings.ToValidUTF8(msg[:maxAttemptMessageHeadBytes], "")
+	tail := strings.ToValidUTF8(msg[len(msg)-maxAttemptMessageTailBytes:], "")
+	return head + attemptMessageTruncated + tail
 }
 
 func attemptIDAlreadyExists(oldStepInfo *v2.PipelineRunStepInfo, newStepInfo *v2.PipelineRunStepInfo) bool {
@@ -1168,6 +1264,8 @@ func (a *ExecuteWorkflowActor) processManualRetrySpec(ctx context.Context, pipel
 	// Clear the stale error from the previous failed/killed attempt so it doesn't
 	// linger on the object through the retry and into a later SUCCEEDED state.
 	pipelineRun.Status.ErrorMessage = ""
+	// Clear the previous attempt's end time too, so the retry records its own.
+	pipelineRun.Status.EndTime = nil
 
 	// Preserve retry history before mutating step state, so the snapshot
 	// captures the terminal state (FAILED/KILLED) the user wants to inspect.

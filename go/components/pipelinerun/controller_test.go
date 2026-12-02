@@ -494,6 +494,110 @@ func TestReconcile(t *testing.T) {
 			},
 		},
 		{
+			name: "ExecuteWorkflow start failure of a declarative run fails the run with the step message",
+			initialObjects: []client.Object{
+				&v2.PipelineRun{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-pipeline-run",
+						Namespace: "test-namespace",
+					},
+					Spec: v2.PipelineRunSpec{
+						Pipeline: &apipb.ResourceIdentifier{
+							Name:      "test-pipeline",
+							Namespace: "test-namespace",
+						},
+					},
+					Status: v2.PipelineRunStatus{
+						Conditions: []*apipb.Condition{
+							{
+								Type:   actors.SourcePipelineType,
+								Status: apipb.CONDITION_STATUS_TRUE,
+							},
+							{
+								Type:   actors.ImageBuildType,
+								Status: apipb.CONDITION_STATUS_TRUE,
+							},
+							{
+								Type:   actors.ExecuteWorkflowType,
+								Status: apipb.CONDITION_STATUS_FALSE,
+							},
+						},
+						Steps: []*v2.PipelineRunStepInfo{
+							{
+								Name:  pipelinerunutils.SourcePipelineStepName,
+								State: v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED,
+							},
+							{
+								Name:  pipelinerunutils.ImageBuildStepName,
+								State: v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED,
+							},
+						},
+						SourcePipeline: &v2.SourcePipeline{
+							Pipeline: &v2.Pipeline{
+								ObjectMeta: metav1.ObjectMeta{
+									Name:      "test-pipeline",
+									Namespace: "test-namespace",
+									Annotations: map[string]string{
+										pipelinerunutils.ImageIDAnnotationKey: "test-image-id",
+									},
+								},
+								Spec: v2.PipelineSpec{
+									Manifest: &v2.PipelineManifest{
+										Type:       v2.PIPELINE_MANIFEST_TYPE_DECLARATIVE,
+										UniflowTar: "mock://test-uniflow-tar",
+									},
+								},
+							},
+						},
+					},
+				},
+				&v2.Project{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-namespace",
+						Namespace: "test-namespace",
+						Annotations: map[string]string{
+							"michelangelo/worker_queue": "test-task-list",
+						},
+					},
+				},
+			},
+			mockFunc: func(mockWorkflowClient *workflowClientMock.MockWorkflowClient, mockBlobStorageClient *blobStorageClientMock.MockBlobStoreClient) {
+				mockWorkflowClient.EXPECT().GetWorkflowExecutionInfo(gomock.Any(), "test-pipeline-run", "").Return(nil, fmt.Errorf("not found")).AnyTimes()
+			},
+			expectedConditions: []*apipb.Condition{
+				{
+					Type:   actors.SourcePipelineType,
+					Status: apipb.CONDITION_STATUS_TRUE,
+				},
+				{
+					Type:   actors.ImageBuildType,
+					Status: apipb.CONDITION_STATUS_TRUE,
+				},
+				{
+					Type:   actors.ExecuteWorkflowType,
+					Status: apipb.CONDITION_STATUS_FALSE,
+				},
+			},
+			expectedPipelineRunStatus: v2.PipelineRunStatus{
+				State: v2.PIPELINE_RUN_STATE_FAILED,
+			},
+			expectedErrorMessage: "declarative pipeline run has no interpreter pin; re-apply the pipeline through the API",
+			expectedSteps: []*v2.PipelineRunStepInfo{
+				{
+					Name:  pipelinerunutils.SourcePipelineStepName,
+					State: v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED,
+				},
+				{
+					Name:  pipelinerunutils.ImageBuildStepName,
+					State: v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED,
+				},
+				{
+					Name:  pipelinerunutils.ExecuteWorkflowStepName,
+					State: v2.PIPELINE_RUN_STEP_STATE_FAILED,
+				},
+			},
+		},
+		{
 			name: "third reconcile, ExecuteWorkflow actor starts workflow",
 			initialObjects: []client.Object{
 				&v2.PipelineRun{
@@ -1067,6 +1171,11 @@ func TestReconcile(t *testing.T) {
 			require.Equal(t, testCase.expectedPipelineRunStatus.WorkflowId, pipelineRun.Status.WorkflowId)
 			require.Equal(t, testCase.expectedPipelineRunStatus.WorkflowRunId, pipelineRun.Status.WorkflowRunId)
 			require.Equal(t, testCase.expectedErrorMessage, pipelineRun.Status.ErrorMessage)
+			if isTerminalState(pipelineRun.Status.State) {
+				require.NotNil(t, pipelineRun.Status.EndTime)
+			} else {
+				require.Nil(t, pipelineRun.Status.EndTime)
+			}
 			for i, step := range pipelineRun.Status.Steps {
 				require.Equal(t, testCase.expectedSteps[i].Name, step.Name)
 				require.Equal(t, testCase.expectedSteps[i].State, step.State)
@@ -1130,6 +1239,74 @@ func createMockConfigProvider() uberconfig.Provider {
 
 	provider, _ := uberconfig.NewStaticProvider(configMap)
 	return provider
+}
+
+func TestSyncEndTime(t *testing.T) {
+	imageBuildEnd := &pbtypes.Timestamp{Seconds: 1000}
+	executeEnd := &pbtypes.Timestamp{Seconds: 2000}
+	existing := &pbtypes.Timestamp{Seconds: 500}
+	imageBuild := &v2pb.PipelineRunStepInfo{Name: "image", State: v2pb.PIPELINE_RUN_STEP_STATE_SUCCEEDED, EndTime: imageBuildEnd}
+
+	tests := []struct {
+		name    string
+		status  v2pb.PipelineRunStatus
+		want    *pbtypes.Timestamp
+		wantNow bool
+	}{
+		{
+			name: "terminal run takes the final step end time",
+			status: v2pb.PipelineRunStatus{State: v2pb.PIPELINE_RUN_STATE_FAILED, Steps: []*v2pb.PipelineRunStepInfo{
+				imageBuild,
+				{Name: "execute", State: v2pb.PIPELINE_RUN_STEP_STATE_FAILED, EndTime: executeEnd},
+			}},
+			want: executeEnd,
+		},
+		{
+			name:   "terminal run keeps an existing end time",
+			status: v2pb.PipelineRunStatus{State: v2pb.PIPELINE_RUN_STATE_SUCCEEDED, EndTime: existing, Steps: []*v2pb.PipelineRunStepInfo{imageBuild}},
+			want:   existing,
+		},
+		{
+			name: "final step left running by an actor error falls back to now, not an earlier step",
+			status: v2pb.PipelineRunStatus{State: v2pb.PIPELINE_RUN_STATE_FAILED, Steps: []*v2pb.PipelineRunStepInfo{
+				imageBuild,
+				{Name: "execute", State: v2pb.PIPELINE_RUN_STEP_STATE_RUNNING},
+			}},
+			wantNow: true,
+		},
+		{
+			name: "final step still running with a stale end time falls back to now",
+			status: v2pb.PipelineRunStatus{State: v2pb.PIPELINE_RUN_STATE_FAILED, Steps: []*v2pb.PipelineRunStepInfo{
+				imageBuild,
+				{Name: "execute", State: v2pb.PIPELINE_RUN_STEP_STATE_RUNNING, EndTime: executeEnd},
+			}},
+			wantNow: true,
+		},
+		{
+			name:    "terminal run without steps falls back to now",
+			status:  v2pb.PipelineRunStatus{State: v2pb.PIPELINE_RUN_STATE_KILLED},
+			wantNow: true,
+		},
+		{
+			name:   "rerun back to running clears the end time",
+			status: v2pb.PipelineRunStatus{State: v2pb.PIPELINE_RUN_STATE_RUNNING, EndTime: existing, Steps: []*v2pb.PipelineRunStepInfo{imageBuild}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run := &v2pb.PipelineRun{Status: tt.status}
+			before := time.Now().Add(-time.Second)
+
+			syncEndTime(run)
+
+			if tt.wantNow {
+				require.NotNil(t, run.Status.EndTime)
+				require.True(t, time.Unix(run.Status.EndTime.Seconds, 0).After(before))
+				return
+			}
+			require.Equal(t, tt.want, run.Status.EndTime)
+		})
+	}
 }
 
 func TestMarkImmutableIfExpired(t *testing.T) {
