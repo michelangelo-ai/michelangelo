@@ -212,6 +212,25 @@
   text-decoration: none;
 }
 
+.heroKeynote {
+  max-width: 640px;
+  margin: 2rem auto 0;
+}
+
+.heroKeynote iframe {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  margin-bottom: 0.5rem;
+}
+
+.heroKeynote a {
+  text-decoration: underline;
+}
+
 /* Features Section */
 .features {
   padding: 6rem 2rem;
