@@ -2,7 +2,6 @@
 last_verified: 2026-11-18
 sidebar_position: 5
 sidebar_label: "Examples"
-last_verified: 2026-11-18
 ---
 
 # Examples
