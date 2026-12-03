@@ -4,6 +4,8 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 import AnimatedText from './AnimatedText';
 import styles from '../../css/landing.module.css';
 
+const KEYNOTE_VIDEO_ID = 'YgsEhRPQ7SE';
+
 export default function Hero(): React.ReactElement {
   const logoSrc = useBaseUrl('/img/michelangelo-logo-color.svg');
 
@@ -39,6 +41,23 @@ export default function Hero(): React.ReactElement {
             View on GitHub
           </Link>
         </div>
+        <figure className={styles.heroKeynote}>
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${KEYNOTE_VIDEO_ID}?cc_load_policy=1&cc_lang_pref=en`}
+            title="KubeCon launch keynote: Michelangelo goes open source (ASL)"
+            width={640}
+            height={360}
+            loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allow="encrypted-media; picture-in-picture"
+            allowFullScreen
+          />
+          <figcaption>
+            <a href={`https://www.youtube.com/watch?v=${KEYNOTE_VIDEO_ID}`}>
+              Watch the KubeCon keynote on YouTube (ASL)
+            </a>
+          </figcaption>
+        </figure>
       </div>
     </section>
   );
