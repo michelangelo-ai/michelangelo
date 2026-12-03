@@ -175,6 +175,9 @@ A registered, versioned deployment configuration for a workflow. Pipelines separ
 ### Pipeline Dev Run
 Running a pipeline without registering it (`ma pipeline dev-run`). It builds the container image and runs the full pipeline, so it validates the Dockerfile and dependencies before you register. See [Pipeline Running Modes](../user-guides/ml-pipelines/pipeline-running-modes.md).
 
+### Pipeline Revision
+An immutable snapshot of a pipeline, taken from its git commit when the pipeline becomes ready and revisioning is enabled. Pipeline runs pin to a revision. This is distinct from a [Model Revision](#model-revision), which is a trained version of a model. See [Pipeline Revisions and Triggers in MA Studio](../user-guides/ml-pipelines/revisions-and-triggers-in-studio.md).
+
 ### PipelineRun
 A single execution instance of a pipeline. Each run has a unique ID, tracks task statuses, stores outputs, and can be inspected via MA Studio or the CLI.
 
