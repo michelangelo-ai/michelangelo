@@ -54,7 +54,7 @@ export default function Hero(): React.ReactElement {
           />
           <figcaption>
             <a href={`https://www.youtube.com/watch?v=${KEYNOTE_VIDEO_ID}`}>
-              Watch the Michelangelo launch keynote on YouTube
+              Watch the Michelangelo launch keynote at KubeCon on YouTube
             </a>
           </figcaption>
         </figure>
