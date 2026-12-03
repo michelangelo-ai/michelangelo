@@ -48,8 +48,8 @@ When a pipeline run is created:
 
 Runs started from MA Studio send the revision shown in the dialog, as described below. If the pipeline has no revisions at all, the dialog sends none and the run uses the live pipeline.
 
-:::note Revisioning must be enabled on your platform
-Revisioning is controlled by the platform setting `pipeline.revisioningEnabled`. It is **off by default** in the Helm chart, because revisions have no retention policy yet ([#2139](https://github.com/michelangelo-ai/michelangelo/issues/2139)). The local sandbox turns it on. If you're not sure whether your platform has it on, ask your operator. When revisioning is off, the **Revisions** view stays empty and, reading the UI source, the pipeline detail page can't find a revision to show and displays "Entity not found" with the message "No revision found."
+:::note Revisioning and metadata storage must be enabled on your platform
+Revisioning is controlled by the Helm value `controllermgr.pipeline.revisioningEnabled`. It is **off by default**, because revisions have no retention policy yet ([#2139](https://github.com/michelangelo-ai/michelangelo/issues/2139)). The revision views in MA Studio also need metadata storage (`apiserver.metadataStorage.enable` and `controllermgr.metadataStorage.enable`, both off by default). They filter and sort revisions with list options that the API ignores without it. The local sandbox turns on both settings. If you're not sure whether your platform has them on, ask your operator. When revisioning is off, the **Revisions** view stays empty and, reading the UI source, the pipeline detail page can't find a revision to show and displays "Entity not found" with the message "No revision found."
 :::
 
 ### Browse Revisions in MA Studio
@@ -147,8 +147,8 @@ MA Studio's labels differ from the CLI and API state names. For what each state 
 
 | Action | When it's enabled | What it does |
 | :---- | :---- | :---- |
-| **Kill** | Only when the trigger is running or paused. Otherwise the tooltip says "Only running or paused trigger runs can be killed". | Asks you to confirm, then moves the trigger to **Pending Kill** and then **Killed**. Pipeline runs it started that are still pending or running are killed, not deleted. See `kill` vs `delete` in [Set Up Triggers](./set-up-triggers.md#3-manage-trigger-runs-with-the-cli). |
-| **Rerun** | Only when the trigger has terminated (failed, killed or succeeded). Otherwise the tooltip says "Only terminated trigger runs (failed, killed, or succeeded) can be rerun". | Asks you to confirm, then **creates a new trigger run** with the same pipeline, revision, schedule and parameters. A toast with **See new trigger** links to it. The original trigger run stays as it was. |
+| **Kill** | Only when the trigger is running or paused. Otherwise the tooltip says "Only running or paused trigger runs can be killed". | Asks you to confirm, then moves the trigger to **Pending Kill** and then **Killed**. It stays **Pending Kill** until the pipeline runs it started have stopped. Pipeline runs it started that are still pending or running are killed, not deleted. See `kill` vs `delete` in [Set Up Triggers](./set-up-triggers.md#3-manage-trigger-runs-with-the-cli). |
+| **Rerun** | Only when the trigger has terminated (failed, killed or succeeded). Otherwise the tooltip says "Only terminated trigger runs (failed, killed, or succeeded) can be rerun". | Asks you to confirm, then **creates a new trigger run** with the same pipeline, revision, schedule and parameters. The new run doesn't copy the original's **Environment**. It gets the platform default. A toast with **See new trigger** links to it. The original trigger run stays as it was. |
 
 **Pause and Resume aren't available in MA Studio**, and the `ma trigger_run` commands have no pause or resume subcommand. To pause or resume a cron trigger, set `action: TRIGGER_RUN_ACTION_PAUSE` or `action: TRIGGER_RUN_ACTION_RESUME` in the trigger run's spec and apply it with `ma trigger_run apply`. Backfill triggers can't be paused or resumed.
 
@@ -158,7 +158,7 @@ The header shows the pipeline and revision, creation time, schedule (**Cron** or
 
 | Tab | Shows |
 | :---- | :---- |
-| **Information** | **Useful links**, with a **Trigger run logs** link to the workflow engine. **Message**, with the trigger's error message, only when it has one. **Parameters**, with the trigger's parameter map, only when it has parameters. |
+| **Information** | **Useful links**, with a **Trigger run logs** link to the workflow engine, when the platform has `controllermgr.workflowClient.executionUrlFormat` set (the sandbox does). **Message**, with the trigger's error message, only when it has one. **Parameters**, with the trigger's parameter map, only when it has parameters. |
 | **Triggered Runs** | The pipeline runs this trigger created, with their state, parameters, execution time and environment |
 
 ## Troubleshooting
