@@ -16,7 +16,6 @@ import (
 	"github.com/michelangelo-ai/michelangelo/go/logging"
 	v2pb "github.com/michelangelo-ai/michelangelo/proto-go/api/v2"
 	"github.com/uber-go/tally"
-	uberconfig "go.uber.org/config"
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -36,7 +35,6 @@ func opts() fx.Option {
 		env.Module,
 		baseconfig.Module,
 		zapfx.Module,
-		fx.Invoke(printConfig),
 		apihandler.APIServerModule,
 		auth.AuthModule,
 		logging.DummyAuditLogModule,
@@ -112,8 +110,4 @@ func registerDeclarativeHook(logger *zap.Logger, apiHandler api.Handler, conf pi
 		zap.String("defaultInterpreter", conf.DefaultInterpreter),
 		zap.Strings("releases", d.Versions()))
 	pipelineapihook.RegisterPipelineAPIHook(apiHandler, d)
-}
-
-func printConfig(logger *zap.Logger, provider uberconfig.Provider) {
-	logger.Info("Configuration", zap.Any("config", provider.Get(uberconfig.Root)))
 }
