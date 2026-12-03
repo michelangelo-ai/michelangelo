@@ -44,7 +44,7 @@ export default function Hero(): React.ReactElement {
         <figure className={styles.heroKeynote}>
           <iframe
             src={`https://www.youtube-nocookie.com/embed/${KEYNOTE_VIDEO_ID}?cc_load_policy=1&cc_lang_pref=en`}
-            title="KubeCon launch keynote: Michelangelo goes open source (ASL)"
+            title="Michelangelo open-source launch keynote at KubeCon"
             width={640}
             height={360}
             loading="lazy"
@@ -54,7 +54,7 @@ export default function Hero(): React.ReactElement {
           />
           <figcaption>
             <a href={`https://www.youtube.com/watch?v=${KEYNOTE_VIDEO_ID}`}>
-              Watch the KubeCon keynote on YouTube (ASL)
+              Watch the Michelangelo launch keynote on YouTube
             </a>
           </figcaption>
         </figure>
