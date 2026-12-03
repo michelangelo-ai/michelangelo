@@ -22,7 +22,7 @@ A Spark task is an ordinary `@uniflow.task` whose `config` is a `SparkTask`. Mic
 
 - Familiarity with `@uniflow.task` and `@uniflow.workflow`. See [Getting Started with ML Pipelines](../getting-started/getting-started.md).
 - For remote runs, a running [sandbox](../../getting-started/glossary.md#sandbox). See [Sandbox Setup](../../getting-started/sandbox-setup.md). `ma sandbox create` installs the Spark operator for you, unless you pass `--exclude spark`. See [Running the example](#running-the-example).
-- For local runs, a JDK on your machine and the Python extras that include PySpark (`cd python && poetry install -E example`). The example image uses OpenJDK 17.
+- For local runs, JDK 17 or newer on your machine and the Python extras that include PySpark (`cd python && poetry install -E example`). Spark 4 doesn't start on older JDKs. The example image uses OpenJDK 17.
 
 ## Spark task or Ray task
 
@@ -94,18 +94,24 @@ Memory and disk are strings with a unit suffix, such as `"4G"`. CPU, GPU, and in
 The defaults ask for 4 CPUs and 16G for the driver and for each executor. That is more than a laptop-sized sandbox can usually schedule. Set `driver_*` and `executor_*` explicitly for sandbox runs, as the examples here do.
 :::
 
-Platform operators can change the defaults with `SPARK_DEFAULT_*` environment variables, for example `SPARK_DEFAULT_EXECUTOR_MEMORY`, on the workflow worker. They can also override one task's resources with `SPARK_OVERRIDE_<FIELD>.<task_path>`.
+You can change the defaults for one run by putting `SPARK_DEFAULT_*` variables in that run's environment, for example `--environ SPARK_DEFAULT_EXECUTOR_MEMORY=8G` on `remote-run`, or the `environ` in a pipeline's config. To change one task's resources, set `SPARK_OVERRIDE_<FIELD>.<task_path>` the same way. These are read from the run's environment, not from the workflow worker's, so setting them on the worker has no effect.
 
 To run the same function with different resources, call `with_overrides`:
 
 ```python
 big_count_rows = count_rows.with_overrides(
     alias="count_rows_large",
-    config=SparkTask(executor_cpu=4, executor_memory="16G", executor_instances=8),
+    config=SparkTask(
+        driver_cpu=1,
+        driver_memory="2G",
+        executor_cpu=4,
+        executor_memory="16G",
+        executor_instances=8,
+    ),
 )
 ```
 
-The new `config` replaces the original one entirely. It is not merged field by field, so repeat every field you want to keep.
+At module level, as above, the new `config` replaces the original: a field you leave out falls back to the defaults in the table, not to the original task's value. Inside a `@workflow` body the two configs are merged field by field instead. In both cases, repeat every field you want to keep and the result is the same.
 
 ## Pass data between tasks
 
@@ -214,7 +220,11 @@ pd.DataFrame(
 ).to_parquet("/tmp/raw_events.parquet")
 ```
 
-With this input, the row with a null `user_id` and the row with a negative `amount` are dropped. The result has one row: `u1` on 2026-11-01, with `event_count` 2 and `total_amount` 15.0. That value is worked out by hand from the transform, not captured from a run.
+With this input, the row with a null `user_id` and the row with a negative `amount` are dropped. The result has one row: `u1` on 2026-11-01, with `event_count` 2 and `total_amount` 15.0. The Ray task prints:
+
+```text
+{'rows': 1, 'columns': ['user_id', 'event_date', 'event_count', 'total_amount']}
+```
 
 ## Running the example
 
@@ -226,7 +236,7 @@ From the `python/` directory:
 PYTHONPATH=. poetry run python -m examples.events_etl.events_etl
 ```
 
-A local run executes the tasks on your machine. The Spark task starts a local Spark session, so it needs a JDK. Local runs store task outputs under `~/uf_storage`.
+A local run executes the tasks on your machine. The Spark task starts a local Spark session, so it needs a JDK. Local runs store task outputs under `~/uf_storage`. After the Spark session stops, you may see a `py4j` connection traceback in the log. The run still succeeds. The result line is what to check.
 
 ### On the sandbox
 
@@ -237,7 +247,7 @@ Remote runs need three things in place.
    ```bash
    helm repo add spark-operator https://kubeflow.github.io/spark-operator
    helm upgrade --install spark-operator spark-operator/spark-operator \
-     --namespace spark-operator --create-namespace --wait
+     --namespace spark-operator --create-namespace --wait --timeout 20m
    ```
 
 2. **A task image that contains Java and Spark.** The image Dockerfile at `python/examples/Dockerfile` installs OpenJDK 17, Apache Spark, and the S3A jars, and copies your code into `/app`. Build it from `python/`, then import it into the cluster:
@@ -248,7 +258,13 @@ Remote runs need three things in place.
    ```
 
    The import is required. The Spark task creates its pods with `imagePullingPolicy: Never`, so the cluster never pulls the image itself.
-3. **Input the Spark pods can read.** Put the Parquet file in the sandbox object store, for example the `default` bucket, and pass its `s3://` URL.
+3. **Input the Spark pods can read.** Put the Parquet file in the sandbox object store, for example the `default` bucket, and pass its `s3://` URL. You can upload it with the AWS CLI against the sandbox's S3 endpoint, as in [Sandbox Ports and Endpoints](../../getting-started/ma-sandbox-ports-and-endpoints.md):
+
+   ```bash
+   AWS_ACCESS_KEY_ID=michelangeloadmin AWS_SECRET_ACCESS_KEY=michelangeloadmin \
+     aws --endpoint-url http://localhost:9091 --region us-east-1 \
+     s3 cp /tmp/raw_events.parquet s3://default/raw_events.parquet
+   ```
 
 Set `raw_path` in the `ctx.run` call to that URL, then start the run:
 
@@ -267,7 +283,7 @@ These come from the current source and may change.
 - **Disk fields are recorded but not applied.** `driver_disk` and `executor_disk` are written to the `SparkJob` pod spec, but the SparkJob controller doesn't copy a disk size into the Spark operator's `SparkApplication`. Setting them doesn't change the disk your pods get.
 - **The image is never pulled.** Spark tasks always set `imagePullingPolicy: Never`, so the image must already exist on every node that can run the driver or executors.
 - **Tasks use the `default` namespace for the `SparkJob` resource.** The generated resource doesn't take a namespace from your code.
-- **`DatasetVariable` writes don't overwrite.** `save_spark_dataframe()` writes to a fresh unique path each time, so reruns don't collide. If you pass your own `path=` and it already exists, the write fails.
+- **`DatasetVariable` saves once.** `DatasetVariable.create()` picks a unique path under `UF_STORAGE_URL`, so a rerun writes to a new path and doesn't collide. A second `save_spark_dataframe()` on the same variable does nothing and raises no error. If you pass your own `path=` and it already exists, the write fails.
 - **Sandbox sizing.** Defaults are 4 CPUs and 16G per pod. Size tasks explicitly on a laptop.
 
 ## Next steps

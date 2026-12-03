@@ -1,7 +1,6 @@
 ---
 sidebar_position: 1.5
 sidebar_label: "Distributed Training"
-last_verified: 2026-11-18
 ---
 
 # Distributed Training with LightningTrainer
