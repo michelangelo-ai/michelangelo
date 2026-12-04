@@ -22,7 +22,7 @@ import type { Props } from './types';
  * - Responsive to window resize events
  *
  * @param props.children - Text content to display and potentially truncate
- * @param props.overrides - BaseUI overrides for the Tooltip component
+ * @param props.overrides - Anchor container styles, and BaseUI overrides for the Tooltip component
  *
  * @example
  * ```tsx
@@ -57,6 +57,15 @@ import type { Props } from './types';
  * >
  *   Long content here
  * </TruncatedText>
+ *
+ * // Title typography on the clipping container
+ * <TruncatedText
+ *   overrides={{
+ *     Anchor: { style: theme.typography.HeadingSmall }
+ *   }}
+ * >
+ *   Pipeline name
+ * </TruncatedText>
  * ```
  */
 export function TruncatedText({ children, overrides }: Props) {
@@ -75,11 +84,18 @@ export function TruncatedText({ children, overrides }: Props) {
     window.addEventListener('resize', handleResize);
 
     return () => window.removeEventListener('resize', handleResize);
-  }, [anchorRef]);
+  }, [children]);
 
   const anchorContent = (
-    <div className={css({ display: 'flex', maxWidth: '100%' })}>
-      <span className={css(ELLIPSIS_STYLES)} ref={anchorRef}>
+    <div
+      className={css({
+        display: 'flex',
+        maxWidth: '100%',
+        minWidth: 0,
+        ...overrides?.Anchor?.style,
+      })}
+    >
+      <span className={css({ ...ELLIPSIS_STYLES, minWidth: 0, width: '100%' })} ref={anchorRef}>
         {children}
       </span>
     </div>
