@@ -433,6 +433,35 @@ def test_assemble_refuses_changed_release(tmp_path):
     assert (out / "core-v0.1.0.yaml").read_text() == release
 
 
+def test_assemble_refuses_changed_schema_with_same_tar(tmp_path):
+    """A schema change keeps the tar bytes, but the release file is immutable too."""
+    root = _copy_root(tmp_path / "root")
+    out = tmp_path / "out"
+    tar, _ = _assemble(root, out)
+    release = (out / "core-v0.1.0.yaml").read_text()
+    doc = _source()
+    doc["task_types"]["core/ray"]["config"]["args"]["required"] = True
+    (root / SOURCE).write_text(yaml.safe_dump(doc, sort_keys=False))
+    with pytest.raises(FileExistsError) as e:
+        _assemble(root, out)
+    assert str(e.value) == (
+        f"{out / 'core-v0.1.0.yaml'} exists with other content;"
+        " bump the version in the release source"
+    )
+    assert (out / "core-v0.1.0.yaml").read_text() == release
+    assert (out / "core-v0.1.0.tar.gz").read_bytes() == tar
+
+
+def test_assemble_ignores_release_file_formatting(tmp_path):
+    """Only the content of the release file counts, not its comments or layout."""
+    root = _copy_root(tmp_path / "root")
+    out = tmp_path / "out"
+    _, release = _assemble(root, out)
+    (out / "core-v0.1.0.yaml").write_text(yaml.safe_dump(release, sort_keys=True))
+    _, again = _assemble(root, out)
+    assert again == release
+
+
 def test_main_reports_errors(tmp_path, capsys):
     """The CLI prints a bad source or a file error to stderr and exits 2."""
     root = _copy_root(tmp_path / "root")
