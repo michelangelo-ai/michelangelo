@@ -51,10 +51,10 @@ In this configuration, the result of the task `feature_join` will be indexed wit
 
 If you leave `cache_version` unset, Uniflow picks one for you:
 
-* A pipeline run started with `ma pipeline run` or `ma pipeline dev-run` uses its own pipeline run name. It reuses another run's results only through [resume](#pipeline-run-resume).
+* A pipeline run uses its own name, whether you start it with `ma pipeline run`, `ma pipeline dev-run` or a trigger. It reuses another run's results only through [resume](#pipeline-run-resume).
 * A workflow started with `remote-run` uses a hash of the task image name and tag. With [file sync](./file-sync-testing-flow-runbook.md), the hash also covers the synced files: editing your local code produces a fresh result, and running the same edits again reuses it.
 
-The image is identified by its name and tag, not by its content. If you rebuild a tag such as `latest` with new code, a `remote-run` can still reuse results from the old build. Set `cache_version` or give each build its own tag.
+The image is identified by its name and tag, not by its content. If you rebuild a tag such as `latest` with new code, a `remote-run` can still reuse results from the old build. To avoid this, give each build its own tag, or change `cache_version` when you rebuild.
 
 If `cache_enabled=True`, when executing `feature_join`, we will try to query the cached results with the above cache keys and skip the task if any cached results are hit.
 

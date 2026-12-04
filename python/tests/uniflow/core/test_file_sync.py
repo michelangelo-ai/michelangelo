@@ -20,12 +20,14 @@ def _member(
     content: bytes = b"",
     mode: int = 0o644,
     type_: bytes = tarfile.REGTYPE,
+    linkname: str = "",
 ) -> tuple[tarfile.TarInfo, bytes]:
     """Describe one tarball member and its content."""
     info = tarfile.TarInfo(name)
     info.size = len(content)
     info.mode = mode
     info.type = type_
+    info.linkname = linkname
     return info, content
 
 
@@ -206,6 +208,57 @@ class TestFileSync(unittest.TestCase):
 
         self.assertEqual(self.builder.content_digest, tarball_content_digest(tarball))
 
+    def test_content_digest_is_empty_after_a_call_that_finds_no_changes(self):
+        """A digest from an earlier upload does not outlive a call with no upload."""
+        tarballs = [_tarball({"a.py": b"a"}), None]
+        with patch.object(FileSync, "create_diff_tarball_bytes", side_effect=tarballs):
+            self.builder.create_and_upload_tarball()
+            self.builder.create_and_upload_tarball()
+
+        self.assertEqual(self.builder.content_digest, "")
+
+    def test_content_digest_is_empty_when_the_upload_fails(self):
+        """A tarball that never reached storage has no digest to report."""
+        tarball = _tarball({"a.py": b"a"})
+        with (
+            patch.object(FileSync, "create_diff_tarball_bytes", return_value=tarball),
+            patch.object(self.builder, "upload_tarball", side_effect=OSError("down")),
+            self.assertRaises(OSError),
+        ):
+            self.builder.create_and_upload_tarball()
+
+        self.assertEqual(self.builder.content_digest, "")
+
+    def test_diff_tarball_is_none_when_no_changed_file_exists(self):
+        """Deleted files cannot be synced, so deleting alone leaves nothing to send."""
+        with tempfile.TemporaryDirectory() as repo_dir:
+            fake_git = _git_reporting(Path(repo_dir), ["deleted.py"])
+            with patch("subprocess.run", side_effect=fake_git):
+                tarball = self.builder.create_diff_tarball_bytes()
+
+        self.assertIsNone(tarball)
+
+    def test_diff_tarball_lists_changed_files_in_sorted_order(self):
+        """Files that share an archive name are archived in the same order every time.
+
+        The last one is the one the container keeps.
+        """
+        roots = ("python/", "")
+        changed_files = [f"{root}{name}.py" for name in "abc" for root in roots]
+        with tempfile.TemporaryDirectory() as repo_dir:
+            repo = Path(repo_dir)
+            (repo / "python").mkdir()
+            for changed_file in changed_files:
+                (repo / changed_file).write_text(changed_file)
+
+            fake_git = _git_reporting(repo, changed_files)
+            with patch("subprocess.run", side_effect=fake_git):
+                tarball = self.builder.create_diff_tarball_bytes()
+
+        with tarfile.open(fileobj=io.BytesIO(tarball)) as tar:
+            contents = [tar.extractfile(member).read().decode() for member in tar]
+        self.assertEqual(contents, sorted(changed_files))
+
     def test_diff_tarball_digest_ignores_file_timestamps(self):
         """Touching a changed file without editing it keeps the digest."""
         with tempfile.TemporaryDirectory() as repo_dir:
@@ -257,10 +310,45 @@ class TestTarballContentDigest(unittest.TestCase):
         )
 
     def test_bytes_moved_between_path_and_content_differ(self):
-        """A path and its content cannot be confused with each other."""
+        """A path and its content cannot be confused with each other.
+
+        Both members hash the same bytes in the same order. Only the boundary
+        between path and content differs.
+        """
+        long_path = _member("a0\x01b", b"c", mode=0o755)
+        long_content = _member("a", b"b0\x01c", mode=0o755)
+
         self.assertNotEqual(
-            tarball_content_digest(_tarball({"ab": b"c"})),
-            tarball_content_digest(_tarball({"a": b"bc"})),
+            tarball_content_digest(_tarball_of([long_path])),
+            tarball_content_digest(_tarball_of([long_content])),
+        )
+
+    def test_dot_prefixed_name_is_the_same_file(self):
+        """Two spellings of a path that extract to one file count as one file."""
+        dotted_last = _tarball_of([_member("a.py", b"old"), _member("./a.py", b"new")])
+        only_new = _tarball({"a.py": b"new"})
+
+        self.assertEqual(
+            tarball_content_digest(dotted_last), tarball_content_digest(only_new)
+        )
+
+    def test_non_utf8_name_has_a_digest(self):
+        """A file name that is not valid UTF-8 is hashed like any other."""
+        raw_name = b"caf\xe9.py".decode("utf-8", "surrogateescape")
+
+        self.assertNotEqual(
+            tarball_content_digest(_tarball({raw_name: b"a"})),
+            tarball_content_digest(_tarball({"cafe.py": b"a"})),
+        )
+
+    def test_link_target_differs(self):
+        """A link that points somewhere else changes the digest."""
+        to_x = _member("cfg.py", type_=tarfile.SYMTYPE, linkname="x.py")
+        to_y = _member("cfg.py", type_=tarfile.SYMTYPE, linkname="y.py")
+
+        self.assertNotEqual(
+            tarball_content_digest(_tarball_of([to_x])),
+            tarball_content_digest(_tarball_of([to_y])),
         )
 
     def test_directory_differs_from_empty_file(self):
@@ -272,22 +360,26 @@ class TestTarballContentDigest(unittest.TestCase):
             tarball_content_digest(_tarball_of([_member("pkg")])),
         )
 
+    def _digest_with_mode(self, mode):
+        return tarball_content_digest(_tarball_of([_member("run.sh", b"a", mode=mode)]))
+
     def test_executable_bit_differs(self):
-        """Making a file executable changes the digest."""
-        self.assertNotEqual(
-            tarball_content_digest(_tarball_of([_member("run.sh", b"a", mode=0o644)])),
-            tarball_content_digest(_tarball_of([_member("run.sh", b"a", mode=0o755)])),
-        )
+        """Making a file executable for anyone changes the digest."""
+        not_executable = self._digest_with_mode(0o644)
+
+        for executable_mode in (0o744, 0o654, 0o645, 0o755):
+            with self.subTest(mode=oct(executable_mode)):
+                self.assertNotEqual(
+                    self._digest_with_mode(executable_mode), not_executable
+                )
 
     def test_other_mode_bits_match(self):
         """Permission bits that depend on the local umask do not change the digest."""
-        self.assertEqual(
-            tarball_content_digest(_tarball_of([_member("a.py", b"a", mode=0o644)])),
-            tarball_content_digest(_tarball_of([_member("a.py", b"a", mode=0o664)])),
-        )
+        self.assertEqual(self._digest_with_mode(0o644), self._digest_with_mode(0o664))
+        self.assertEqual(self._digest_with_mode(0o700), self._digest_with_mode(0o755))
 
     def test_last_member_of_a_name_wins(self):
-        """Only the member that extraction keeps counts."""
+        """Of two members with one name, only the one extraction keeps is hashed."""
         old_then_new = _tarball_of([_member("a.py", b"old"), _member("a.py", b"new")])
         new_then_old = _tarball_of([_member("a.py", b"new"), _member("a.py", b"old")])
         only_new = _tarball({"a.py": b"new"})

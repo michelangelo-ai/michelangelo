@@ -345,7 +345,7 @@ def get_pythonpath():
     """
     # Get existing PYTHONPATH from environment, default to /app if not set
     pythonpath = os.environ.get("PYTHONPATH", "/app")
-    if os.environ.get("UF_FILE_SYNC_TARBALL_URL", "") != "":
+    if os.environ.get("UF_FILE_SYNC_TARBALL_URL", ""):
         # Append sitecustomize.py location to enable automatic file sync on container startup
         pythonpath = pythonpath + ":/app/michelangelo/uniflow/core"
     return pythonpath

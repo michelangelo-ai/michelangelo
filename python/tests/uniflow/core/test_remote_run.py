@@ -176,7 +176,8 @@ _TARBALL = _tarball()
 def _cadence_environ(cmd):
     """Decode the environment from a Cadence CLI command."""
     workflow_input = cmd[cmd.index("--input") + 1]
-    return json.loads(workflow_input.split("\n")[5])
+    _, _, _, _, _, env, _ = workflow_input.split("\n")
+    return json.loads(env)
 
 
 def _temporal_environ(cmd):
@@ -191,13 +192,13 @@ def _temporal_environ(cmd):
 class TestFileSyncEnviron(unittest.TestCase):
     """The workflow environment tells the worker which synced code a run uses."""
 
-    def _submitted_cmd(self, remote_run_class, subprocess_run):
+    def _submitted_cmd(self, remote_run_class, subprocess_run, file_sync=True):
         subprocess_run.return_value.stdout = ""
         subprocess_run.return_value.stderr = ""
         rr = remote_run_class(
             fn=my_workflow, image=_IMAGE, storage_url="hdfs://test_storage"
         )
-        rr.file_sync = True
+        rr.file_sync = file_sync
         rr.yes = True
         rr.run()
         return subprocess_run.call_args.args[0]
@@ -213,7 +214,7 @@ class TestFileSyncEnviron(unittest.TestCase):
     def test_cadence_run_carries_tarball_url_and_digest(
         self, create_tarball, upload_tarball, subprocess_run
     ):
-        """A Cadence run tells the worker where the synced code is and its digest."""
+        """A Cadence run sends the worker the synced code's URL and digest."""
         create_tarball.return_value = _TARBALL
 
         environ = _cadence_environ(self._submitted_cmd(RemoteRun, subprocess_run))
@@ -223,7 +224,7 @@ class TestFileSyncEnviron(unittest.TestCase):
     def test_temporal_run_carries_tarball_url_and_digest(
         self, create_tarball, upload_tarball, subprocess_run
     ):
-        """A Temporal run tells the worker where the synced code is and its digest."""
+        """A Temporal run sends the worker the synced code's URL and digest."""
         create_tarball.return_value = _TARBALL
 
         environ = _temporal_environ(
@@ -259,3 +260,24 @@ class TestFileSyncEnviron(unittest.TestCase):
         )
 
         self._assert_no_file_sync(environ, upload_tarball)
+
+    @patch.dict(os.environ, _test_env)
+    def test_cadence_run_with_file_sync_off_uploads_nothing(
+        self, create_tarball, upload_tarball, subprocess_run
+    ):
+        """Local changes stay local when a Cadence run does not ask for file sync."""
+        create_tarball.return_value = _TARBALL
+
+        cmd = self._submitted_cmd(RemoteRun, subprocess_run, file_sync=False)
+
+        self._assert_no_file_sync(_cadence_environ(cmd), upload_tarball)
+
+    def test_temporal_run_with_file_sync_off_uploads_nothing(
+        self, create_tarball, upload_tarball, subprocess_run
+    ):
+        """Local changes stay local when a Temporal run does not ask for file sync."""
+        create_tarball.return_value = _TARBALL
+
+        cmd = self._submitted_cmd(RemoteRunTemporal, subprocess_run, file_sync=False)
+
+        self._assert_no_file_sync(_temporal_environ(cmd), upload_tarball)

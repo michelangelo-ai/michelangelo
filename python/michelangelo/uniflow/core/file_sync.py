@@ -25,6 +25,7 @@ import hashlib
 import io
 import logging
 import os
+import posixpath
 import shutil
 import subprocess
 import tarfile
@@ -45,9 +46,9 @@ _file_sync_executed = False
 def tarball_content_digest(tarball: bytes) -> str:
     """Return a SHA-256 hex digest of the files in a file sync tarball.
 
-    The digest covers the path, type, executable bit and content of every
-    member. Timestamps and member order do not affect it, so two tarballs of
-    the same files have the same digest.
+    The digest covers the path, type, link target, executable bit and content
+    of every member. Timestamps and member order do not affect it, so two
+    tarballs of the same files have the same digest.
 
     Args:
         tarball: Tar archive as bytes, compressed or not.
@@ -55,35 +56,39 @@ def tarball_content_digest(tarball: bytes) -> str:
     Returns:
         str: The hex digest.
     """
-    # Extraction lets a later member replace an earlier one of the same name,
-    # so only the last one counts.
+    # Extraction lets a later member replace an earlier one that extracts to
+    # the same path, so only the last one counts.
     member_digests = {}
     with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:*") as tar:
         # Members are read in archive order: seeking backwards in a compressed
         # archive decompresses it again from the start.
         for member in tar:
-            member_digests[member.name] = _member_digest(tar, member)
+            path = posixpath.normpath(member.name)
+            member_digests[path] = _member_digest(tar, member, path)
 
     digest = hashlib.sha256()
-    for name in sorted(member_digests):
-        digest.update(member_digests[name])
+    for path in sorted(member_digests):
+        digest.update(member_digests[path])
     return digest.hexdigest()
 
 
-def _member_digest(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
-    """Return a SHA-256 digest of one tarball member."""
+def _member_digest(tar: tarfile.TarFile, member: tarfile.TarInfo, path: str) -> bytes:
+    """Return a SHA-256 digest of one tarball member that extracts to path."""
     content = tar.extractfile(member).read() if member.isfile() else b""
-    is_executable = bool(member.mode & 0o111)
+    # Git tracks only the executable bit. The other permission bits follow the
+    # local umask.
+    executable_flag = b"\x01" if member.mode & 0o111 else b"\x00"
     parts = (
-        member.name.encode("utf-8", "surrogateescape"),
+        path.encode("utf-8", "surrogateescape"),
         member.type,
-        bytes([is_executable]),
+        member.linkname.encode("utf-8", "surrogateescape"),
+        executable_flag,
         content,
     )
     digest = hashlib.sha256()
     for part in parts:
-        # Without the length prefix, path "ab" with content b"c" and path "a"
-        # with content b"bc" would hash the same.
+        # Without the length prefix, bytes could move from the end of one part
+        # to the start of the next without changing the digest.
         digest.update(len(part).to_bytes(8, "big"))
         digest.update(part)
     return digest.digest()
@@ -106,9 +111,9 @@ class FileSync(ABC):
         - upload_tarball(): Upload tarball to specific storage backend (S3, MinIO, etc.)
 
     Attributes:
-        content_digest: Digest of the files uploaded by
-            create_and_upload_tarball(), or an empty string when nothing was
-            uploaded
+        content_digest: Digest of the files uploaded by the last call to
+            create_and_upload_tarball(), or an empty string when that call
+            uploaded nothing
         _file_name: Cached random filename for the tarball
             (format: file-sync-{uuid}.tar.gz)
         _remote_file_path: Cached full remote storage path for the tarball
@@ -256,8 +261,8 @@ class FileSync(ABC):
            (staged + unstaged + untracked)
 
         Returns:
-            Optional[bytes]: Gzipped tar archive as bytes, or None if no
-                changes detected
+            Optional[bytes]: Gzipped tar archive as bytes, or None if there
+                is no changed file to send
         """
         commit_sha = self.get_git_sha()
 
@@ -314,17 +319,25 @@ class FileSync(ABC):
             return None
 
         log.info(f"Changed files: {all_changed_files}")
+        # A deleted file is listed as changed, but there is nothing to send for it.
+        existing_files = [
+            file_path
+            for file_path in all_changed_files
+            if (Path(git_root) / file_path).exists()
+        ]
+        if not existing_files:
+            log.info("No changed file exists locally.")
+            return None
+
         bb = io.BytesIO()
         with tarfile.open(fileobj=bb, mode="w:gz", dereference=True) as tar:
-            for file_path in all_changed_files:
-                path = Path(git_root) / file_path  # Make path relative to git root
-                if path.exists():
-                    # Strip 'python/' prefix if present since
-                    # Dockerfile copies python/ to /app
-                    arcname = file_path
-                    if arcname.startswith("python/"):
-                        arcname = arcname[7:]  # Remove 'python/' prefix
-                    tar.add(path, arcname=arcname)
+            for file_path in existing_files:
+                # Strip 'python/' prefix if present since
+                # Dockerfile copies python/ to /app
+                arcname = file_path
+                if arcname.startswith("python/"):
+                    arcname = arcname[7:]  # Remove 'python/' prefix
+                tar.add(Path(git_root) / file_path, arcname=arcname)
         return bb.getvalue()
 
     def create_and_upload_tarball(self) -> str:
@@ -335,9 +348,9 @@ class FileSync(ABC):
 
         Workflow:
         1. Call create_diff_tarball_bytes() to get changed files
-        2. Record the digest of the changed files in content_digest
-        3. Write tarball to temporary file
-        4. Upload to remote storage via upload_tarball()
+        2. Write tarball to temporary file
+        3. Upload to remote storage via upload_tarball()
+        4. Record the digest of the uploaded files in content_digest
         5. Clean up temporary files
 
         Returns:
@@ -346,17 +359,18 @@ class FileSync(ABC):
         Raises:
             Exception: If tarball creation or upload fails
         """
+        self.content_digest = ""
         with tempfile.TemporaryDirectory() as tmp_dir:
             local_path = os.path.join(tmp_dir, self.get_file_name())
             tarball = self.create_diff_tarball_bytes()
             if tarball is None:
                 log.info("No tarball created, skipping upload.")
                 return ""
-            self.content_digest = tarball_content_digest(tarball)
             with open(local_path, "wb") as f:
                 f.write(tarball)
             log.info(f"Uploading tarball to {self.get_remote_file_path()}")
             self.upload_tarball(local_path, self.get_remote_file_path())
+        self.content_digest = tarball_content_digest(tarball)
         return self.get_remote_file_path()
 
 
