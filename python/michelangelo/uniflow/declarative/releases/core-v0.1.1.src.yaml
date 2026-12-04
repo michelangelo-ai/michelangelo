@@ -1,5 +1,5 @@
-version: core-v0.1.0
-artifact: s3://default/interpreters/core-v0.1.0.tar.gz
+version: core-v0.1.1
+artifact: s3://default/interpreters/core-v0.1.1.tar.gz
 task_types:
   core/ray:
     factory: python/michelangelo/uniflow/plugins/ray/task.star:task

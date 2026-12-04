@@ -359,7 +359,7 @@ from test 8.
 
 The run controller starts a declarative run with the interpreter release in
 the pin. The interpreter runs the tasks with the task-type factories of the
-release. The `core-v0.1.0` release has two task types:
+release. The `core-v0.1.1` release has two task types:
 
 | Task type | `job_specs` key | Resource fields |
 |---|---|---|
@@ -387,11 +387,11 @@ tasks:
    ```bash
    cd python
    poetry run python -m michelangelo.uniflow.declarative.assemble \
-     michelangelo/uniflow/declarative/releases/core-v0.1.0.src.yaml \
+     michelangelo/uniflow/declarative/releases/core-v0.1.1.src.yaml \
      --root .. --out ../.declarative-build/release
    ```
 
-   The command writes `core-v0.1.0.tar.gz` and `core-v0.1.0.yaml`. The
+   The command writes `core-v0.1.1.tar.gz` and `core-v0.1.1.yaml`. The
    release file holds the artifact path and the digest of the tar.
 
 1. Upload the tar to the `artifact` path of the release file. The controller
@@ -406,12 +406,12 @@ tasks:
    AWS_ACCESS_KEY_ID=$(secret AWS_ACCESS_KEY_ID) \
    AWS_SECRET_ACCESS_KEY=$(secret AWS_SECRET_ACCESS_KEY) \
    aws --endpoint-url http://localhost:9091 s3 cp \
-     ../.declarative-build/release/core-v0.1.0.tar.gz \
-     s3://default/interpreters/core-v0.1.0.tar.gz
+     ../.declarative-build/release/core-v0.1.1.tar.gz \
+     s3://default/interpreters/core-v0.1.1.tar.gz
    ```
 
-1. Copy `core-v0.1.0.yaml` into the `releasesDir` of the apiserver, and
-   restart the apiserver. The startup log lists `core-v0.1.0`.
+1. Copy `core-v0.1.1.yaml` into the `releasesDir` of the apiserver, and
+   restart the apiserver. The startup log lists `core-v0.1.1`.
 
 > **Note:** Each apiserver replica loads its release files at startup. Copy a
 > new release file to every replica, and restart all replicas. Do this before
@@ -425,7 +425,7 @@ digest of the tar with the digest in the pin.
 
 - Use the task types of the release, such as `core/ray`.
 - Set `spec.manifest.interpreterPin.version` to the release, such as
-  `core-v0.1.0`, unless the release is the default release.
+  `core-v0.1.1`, unless the release is the default release.
 - Add the `michelangelo/uniflow-image` annotation. The ImageBuild step fails a
   run with no image. Every task runs in this image, so the image must hold the
   code of each `entry_point`.
