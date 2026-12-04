@@ -17,6 +17,8 @@ from typing import Optional
 
 import yaml
 
+from michelangelo.cli.sandbox.declarative import declarative_helm_args
+
 short_description = "Manage the sandbox cluster."
 
 description = """
@@ -211,6 +213,15 @@ def init_arguments(p: argparse.ArgumentParser):
         help="Pass arbitrary --set KEY=VALUE flags through to helm upgrade/install.",
     )
     create_p.add_argument(
+        "--declarative",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Publish the committed declarative interpreter release and turn on "
+            "declarative pipelines in the apiserver (default: on)."
+        ),
+    )
+    create_p.add_argument(
         "--compute-cluster-name",
         default=_default_compute_kube_cluster_name,
         help=(
@@ -273,6 +284,16 @@ def init_arguments(p: argparse.ArgumentParser):
         action="append",
         default=[],
         help="Pass arbitrary --set KEY=VALUE flags through to helm upgrade/install.",
+    )
+
+    sync_p.add_argument(
+        "--declarative",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Publish the committed declarative interpreter release and turn on "
+            "declarative pipelines in the apiserver (default: on)."
+        ),
     )
 
     demo_p = sp.add_parser(
@@ -338,10 +359,12 @@ def run(ns: argparse.Namespace):
         "kubectl not found, please install it: https://kubernetes.io/docs/tasks/tools/#kubectl",
     )
 
-    if ns.action == "create":
-        return _create(ns)
-    if ns.action == "sync":
-        return _sync(ns)
+    if ns.action in ("create", "sync"):
+        # Helm reads --set-file paths at each call, so the files must outlive
+        # every helm call of the command.
+        with tempfile.TemporaryDirectory() as workdir:
+            ns.helm_workdir = Path(workdir)
+            return _create(ns) if ns.action == "create" else _sync(ns)
     if ns.action == "delete":
         return _delete(ns)
     if ns.action == "start":
@@ -485,7 +508,10 @@ def _sync(ns: argparse.Namespace):
     _kube_apply(_dir / "resources" / "michelangelo-config.yaml")
     _sync_config_from_secret()
     _helm_ensure_repos()
-    helm_args = _build_helm_set_args(ns)
+    # Generated defaults go first, so a caller's --set for the same key wins.
+    helm_args = declarative_helm_args(
+        ns.declarative, ns.helm_workdir
+    ) + _build_helm_set_args(ns)
 
     if _helm_release_upgradable():
         # Healthy release: upgrade in-place, keeping infra running.
@@ -604,6 +630,8 @@ def _ensure_pod_running(name: str, manifest: str):
     phase, _, image = result.stdout.strip().partition("|")
     wanted = _manifest_pod_image(manifest, name)
     if phase in ("Pending", "Running") and (not wanted or image == wanted):
+        # After `ma sandbox start` the pod can be Running but not ready yet.
+        _wait_pod_ready(name)
         return
     if not phase:
         reason = "missing"
@@ -617,6 +645,10 @@ def _ensure_pod_running(name: str, manifest: str):
         check=True,
     )
     _kube_apply(_dir / "resources" / manifest)
+    _wait_pod_ready(name)
+
+
+def _wait_pod_ready(name: str):
     subprocess.run(
         ["kubectl", "wait", "--for=condition=ready", f"pod/{name}", "--timeout=300s"],
         check=True,
@@ -1037,7 +1069,10 @@ def _deploy_app_services(ns: argparse.Namespace):
     """Install the Michelangelo control plane via Helm."""
     _ensure_credentials_secret()
     _helm_ensure_repos()
-    helm_args = _build_helm_set_args(ns)
+    # Generated defaults go first, so a caller's --set for the same key wins.
+    helm_args = declarative_helm_args(
+        ns.declarative, ns.helm_workdir
+    ) + _build_helm_set_args(ns)
     _helm_adopt_orphaned_resources(helm_args)
     _exec(
         "helm",

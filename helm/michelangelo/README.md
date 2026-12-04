@@ -312,6 +312,8 @@ Top-level keys. See [`values.yaml`](./values.yaml) for the full annotated schema
 
 The apiserver validates DECLARATIVE pipelines and pins each one to an interpreter release. The feature is off by default.
 
+In the local sandbox, `ma sandbox create` and `ma sandbox sync` turn the feature on with the committed `core-v0.1.0` release. To keep it off, pass `--no-declarative`.
+
 ### Before you enable it
 
 - If `apiserver.crdSync.enableUpdate` is `false`, apply the updated Pipeline CRD first. Otherwise Kubernetes drops `interpreterPin` without an error, and the controller marks the pipeline ERROR.

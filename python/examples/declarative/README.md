@@ -64,8 +64,15 @@ current commit to `spec.commit`.
 
 ## Start the apiserver
 
-The sandbox apiserver does not load the mock releases. You start a second
-apiserver on your machine on port `15568`. It uses the same cluster.
+`ma sandbox create` and `ma sandbox sync` publish the committed
+`core-v0.1.0` release, and the sandbox apiserver loads it. To keep the feature
+off, pass `--no-declarative`. To run a `core-v0.1.0` pipeline, go to
+[Run a pipeline](#run-a-pipeline).
+
+The test cases in this section use the mock releases, and the sandbox
+apiserver does not load them. To run these test cases, start a second
+apiserver on your machine on port `15568`. It uses the same cluster. This
+second apiserver is optional for `core-v0.1.0` pipelines.
 
 1. Install the tools in the [examples README](../README.md#remote-run): Go,
    Poetry, Docker, k3d, and `kubectl`.
@@ -382,6 +389,16 @@ tasks:
 
 ### Prepare the release
 
+On the sandbox, `ma sandbox create` and `ma sandbox sync` do these steps for
+`core-v0.1.0`. They upload the committed tar from
+`go/worker/declarative/testdata/release/` and load the release file. If the
+object at the `artifact` path has other bytes, the command stops.
+
+Do these steps only for another release. The commands show `core-v0.1.0`.
+For another release, use its source file, its version, and its own
+`artifact` path. Do not write over the object of a release that pipelines
+already pin.
+
 1. Build the release tar and the release file:
 
    ```bash
@@ -411,7 +428,10 @@ tasks:
    ```
 
 1. Copy `core-v0.1.0.yaml` into the `releasesDir` of the apiserver, and
-   restart the apiserver. The startup log lists `core-v0.1.0`.
+   restart the apiserver. The startup log lists `core-v0.1.0`. The sandbox
+   apiserver reads its release files from a ConfigMap. For that apiserver,
+   set `apiserver.declarative.releases` through Helm, as described in
+   `helm/michelangelo/README.md`.
 
 > **Note:** Each apiserver replica loads its release files at startup. Copy a
 > new release file to every replica, and restart all replicas. Do this before

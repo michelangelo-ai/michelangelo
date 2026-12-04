@@ -17,6 +17,12 @@ spec:
         - -c
       args:
         - minio server /data --console-address :9090 --address :9091
+      readinessProbe:
+        httpGet:
+          path: /minio/health/ready
+          port: 9091
+        periodSeconds: 2
+        failureThreshold: 60
       env:
         - name: MINIO_ROOT_USER
           valueFrom:
