@@ -675,12 +675,21 @@ class TestEnsurePodRunning:
             _ensure_pod_running("mysql", "mysql.yaml")
         return [call.args[0] for call in run.call_args_list], apply
 
-    def test_running_pod_with_current_image_is_left_alone(self):
-        """A Running pod on the manifest's image is not touched."""
-        commands, apply = self._run(f"Running|{self.WANTED}\n")
+    def test_live_pod_with_current_image_is_kept_and_waited_on(self):
+        """A Pending or Running pod on the manifest's image is kept until ready."""
+        for phase in ("Pending", "Running"):
+            commands, apply = self._run(f"{phase}|{self.WANTED}\n")
 
-        assert len(commands) == 1
-        apply.assert_not_called()
+            assert commands[1:] == [
+                [
+                    "kubectl",
+                    "wait",
+                    "--for=condition=ready",
+                    "pod/mysql",
+                    "--timeout=300s",
+                ]
+            ]
+            apply.assert_not_called()
 
     def test_failed_pod_is_recreated(self):
         """A Failed (evicted) pod is deleted, re-applied and waited on."""

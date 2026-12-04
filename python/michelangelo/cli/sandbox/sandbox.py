@@ -630,6 +630,8 @@ def _ensure_pod_running(name: str, manifest: str):
     phase, _, image = result.stdout.strip().partition("|")
     wanted = _manifest_pod_image(manifest, name)
     if phase in ("Pending", "Running") and (not wanted or image == wanted):
+        # After `ma sandbox start` the pod can be Running but not ready yet.
+        _wait_pod_ready(name)
         return
     if not phase:
         reason = "missing"
@@ -643,6 +645,10 @@ def _ensure_pod_running(name: str, manifest: str):
         check=True,
     )
     _kube_apply(_dir / "resources" / manifest)
+    _wait_pod_ready(name)
+
+
+def _wait_pod_ready(name: str):
     subprocess.run(
         ["kubectl", "wait", "--for=condition=ready", f"pod/{name}", "--timeout=300s"],
         check=True,
