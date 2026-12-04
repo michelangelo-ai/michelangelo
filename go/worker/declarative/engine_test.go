@@ -581,6 +581,17 @@ func TestEngineRefs(t *testing.T) {
 			err:      "fake failure: a",
 		},
 		{
+			name: "too_many_values_fails_only_that_task",
+			spec: spec(nil, map[string]any{
+				"big":     config(task("fake/ok"), map[string]any{"args": make([]any, 100000)}),
+				"sibling": task("fake/ok"),
+				"handler": task("fake/ok", edge{"big", "OUTCOME_FAILED"}),
+			}),
+			states:   map[string]string{"big": failed, "sibling": succeeded, "handler": succeeded},
+			messages: map[string]string{"big": "Failed: config: too many values"},
+			err:      "declarative: failed task(s): big",
+		},
+		{
 			name: "ref_malformed",
 			spec: spec(nil, map[string]any{
 				"a": config(task("fake/ok"), map[string]any{"x": "{{ params.Bad }}"}),

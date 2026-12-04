@@ -34,7 +34,7 @@ import (
 const (
 	declRunName   = "decl-run"
 	declNamespace = "default"
-	declArtifact  = "mock://interpreters/core-v0.1.0.tar.gz"
+	declArtifact  = "mock://interpreters/core-v0.1.1.tar.gz"
 	declImage     = "registry/image:1"
 )
 
@@ -47,11 +47,11 @@ type declFixture struct {
 
 func loadDeclFixture(t *testing.T) declFixture {
 	t.Helper()
-	tar, err := os.ReadFile("testdata/declarative/core-v0.1.0.tar.gz")
+	tar, err := os.ReadFile("testdata/declarative/core-v0.1.1.tar.gz")
 	require.NoError(t, err)
-	releaseYAML, err := os.ReadFile("testdata/declarative/core-v0.1.0.yaml")
+	releaseYAML, err := os.ReadFile("testdata/declarative/core-v0.1.1.yaml")
 	require.NoError(t, err)
-	rel, err := declarative.ParseRelease("core-v0.1.0", releaseYAML)
+	rel, err := declarative.ParseRelease("core-v0.1.1", releaseYAML)
 	require.NoError(t, err)
 	specJSON, err := os.ReadFile("testdata/declarative/diamond.spec.json")
 	require.NoError(t, err)
@@ -78,7 +78,7 @@ func (f declFixture) run() *v2.PipelineRun {
 				Spec: v2.PipelineSpec{Manifest: &v2.PipelineManifest{
 					Type:           v2.PIPELINE_MANIFEST_TYPE_DECLARATIVE,
 					Content:        f.content,
-					InterpreterPin: &v2.InterpreterPin{Version: "core-v0.1.0", Artifact: declArtifact, Digest: f.digest},
+					InterpreterPin: &v2.InterpreterPin{Version: "core-v0.1.1", Artifact: declArtifact, Digest: f.digest},
 					UniflowTar:     "mock://never-read.tar.gz",
 				}},
 			}},
@@ -168,7 +168,7 @@ func TestDeclarativeStartFailure(t *testing.T) {
 			fetch: func(b *blobstoreMock.MockBlobStoreClient) {
 				b.EXPECT().Get(gomock.Any(), declArtifact).Return(nil, errors.New("access denied for key"))
 			},
-			msg:            "cannot fetch interpreter core-v0.1.0",
+			msg:            "cannot fetch interpreter core-v0.1.1",
 			extraLogFields: map[string]interface{}{"artifact": declArtifact, "error": "access denied for key"},
 		},
 		{
@@ -176,7 +176,7 @@ func TestDeclarativeStartFailure(t *testing.T) {
 			fetch: func(b *blobstoreMock.MockBlobStoreClient) {
 				b.EXPECT().Get(gomock.Any(), declArtifact).Return(make([]byte, 1<<20+1), nil)
 			},
-			msg:            "interpreter core-v0.1.0 is larger than the 1 MiB limit",
+			msg:            "interpreter core-v0.1.1 is larger than the 1 MiB limit",
 			extraLogFields: map[string]interface{}{"artifact": declArtifact, "bytes": int64(1<<20 + 1)},
 		},
 		{
@@ -184,7 +184,7 @@ func TestDeclarativeStartFailure(t *testing.T) {
 			fetch: func(b *blobstoreMock.MockBlobStoreClient) {
 				b.EXPECT().Get(gomock.Any(), declArtifact).Return([]byte("other"), nil)
 			},
-			msg: "interpreter core-v0.1.0 does not match the digest in its pin",
+			msg: "interpreter core-v0.1.1 does not match the digest in its pin",
 			extraLogFields: map[string]interface{}{
 				"artifact":      declArtifact,
 				"pinDigest":     f.digest,
@@ -363,14 +363,14 @@ func TestDeclarativeStartBoundsTheFetch(t *testing.T) {
 	limited := &limitedClient{t: t}
 	actor.blobStore.RegisterClient(limited)
 	run := f.run()
-	run.Status.SourcePipeline.Pipeline.Spec.Manifest.InterpreterPin.Artifact = "limited://interpreters/core-v0.1.0.tar.gz"
+	run.Status.SourcePipeline.Pipeline.Spec.Manifest.InterpreterPin.Artifact = "limited://interpreters/core-v0.1.1.tar.gz"
 
 	_, err := actor.Run(context.Background(), run, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{1 << 20}, limited.limits)
 	step := pipelinerunutils.GetStep(run, pipelinerunutils.ExecuteWorkflowStepName)
 	assert.Equal(t, v2.PIPELINE_RUN_STEP_STATE_FAILED, step.State)
-	assert.Equal(t, "interpreter core-v0.1.0 is larger than the 1 MiB limit", step.Message)
+	assert.Equal(t, "interpreter core-v0.1.1 is larger than the 1 MiB limit", step.Message)
 }
 
 func TestDeclarativeStartCacheErrorDoesNotFetch(t *testing.T) {

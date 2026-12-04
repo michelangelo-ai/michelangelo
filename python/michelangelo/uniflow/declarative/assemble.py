@@ -14,7 +14,7 @@ The same source on the same Python and zlib gives the same bytes.
 Usage::
 
     python -m michelangelo.uniflow.declarative.assemble \\
-        michelangelo/uniflow/declarative/releases/core-v0.1.0.src.yaml \\
+        michelangelo/uniflow/declarative/releases/core-v0.1.1.src.yaml \\
         --root .. --out ../go/worker/declarative/testdata/release
 """
 

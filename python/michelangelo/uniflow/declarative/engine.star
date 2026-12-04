@@ -325,7 +325,7 @@ def _resolve(value, path, name, refs):
             node = copy
         parent[key] = node
     if len(work) > _MAX_STEPS:
-        fail("declarative: task {} has too many values in {}".format(repr(name), path))
+        return None, path + ": too many values"
     return root["value"], None
 
 def _resolve_string(s, name, refs):

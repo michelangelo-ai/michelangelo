@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	releaseTar    = "testdata/release/core-v0.1.0.tar.gz"
-	releaseFile   = "testdata/release/core-v0.1.0.yaml"
-	releaseSource = "testdata/release/core-v0.1.0.src.yaml"
+	releaseTar    = "testdata/release/core-v0.1.1.tar.gz"
+	releaseFile   = "testdata/release/core-v0.1.1.yaml"
+	releaseSource = "testdata/release/core-v0.1.1.src.yaml"
 )
 
 func readFile(t *testing.T, path string) []byte {
@@ -33,7 +33,7 @@ func readFile(t *testing.T, path string) []byte {
 
 func parseRelease(t *testing.T) *pipelinedecl.Release {
 	t.Helper()
-	r, err := pipelinedecl.ParseRelease("core-v0.1.0", readFile(t, releaseFile))
+	r, err := pipelinedecl.ParseRelease("core-v0.1.1", readFile(t, releaseFile))
 	require.NoError(t, err)
 	return r
 }
@@ -45,8 +45,8 @@ func TestReleaseDigest(t *testing.T) {
 
 func TestReleaseParses(t *testing.T) {
 	r := parseRelease(t)
-	assert.Equal(t, "core-v0.1.0", r.Version)
-	assert.Equal(t, "s3://default/interpreters/core-v0.1.0.tar.gz", r.Artifact)
+	assert.Equal(t, "core-v0.1.1", r.Version)
+	assert.Equal(t, "s3://default/interpreters/core-v0.1.1.tar.gz", r.Artifact)
 	require.Contains(t, r.TaskTypes, "core/ray")
 	require.Contains(t, r.TaskTypes, "core/spark")
 	assert.Len(t, r.TaskTypes, 2)

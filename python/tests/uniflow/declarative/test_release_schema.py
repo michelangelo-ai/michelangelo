@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-SOURCE = "python/michelangelo/uniflow/declarative/releases/core-v0.1.0.src.yaml"
+SOURCE = "python/michelangelo/uniflow/declarative/releases/core-v0.1.1.src.yaml"
 PLUGINS = REPO_ROOT / "python/michelangelo/uniflow/plugins"
 
 # The schema leaves out breakpoint because it holds a cluster for debugging,

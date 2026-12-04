@@ -22,11 +22,11 @@ from michelangelo.uniflow.declarative.assemble import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-SOURCE = "python/michelangelo/uniflow/declarative/releases/core-v0.1.0.src.yaml"
-GOLDEN_TAR = REPO_ROOT / "go/worker/declarative/testdata/release/core-v0.1.0.tar.gz"
+SOURCE = "python/michelangelo/uniflow/declarative/releases/core-v0.1.1.src.yaml"
+GOLDEN_TAR = REPO_ROOT / "go/worker/declarative/testdata/release/core-v0.1.1.tar.gz"
 
 ENTRIES = [
-    "/.declarative-build/core-v0.1.0/main.star",
+    "/.declarative-build/core-v0.1.1/main.star",
     "/python/michelangelo/uniflow/declarative/engine.star",
     "/python/michelangelo/uniflow/commons.star",
     "/python/michelangelo/uniflow/plugins/ray/task.star",
@@ -35,7 +35,7 @@ ENTRIES = [
 ]
 
 LOADS = {
-    "/.declarative-build/core-v0.1.0/main.star": [
+    "/.declarative-build/core-v0.1.1/main.star": [
         "/python/michelangelo/uniflow/declarative/engine.star",
         "/python/michelangelo/uniflow/plugins/ray/task.star",
         "/python/michelangelo/uniflow/plugins/spark/task.star",
@@ -113,7 +113,7 @@ def test_assemble_entries(tmp_path):
     assert list(members) == ENTRIES
     assert {n: _loads(src) for n, src in members.items() if n != "meta.json"} == LOADS
     assert json.loads(members["meta.json"]) == {
-        "main_file": "/.declarative-build/core-v0.1.0/main.star",
+        "main_file": "/.declarative-build/core-v0.1.1/main.star",
         "main_function": "main",
     }
 
@@ -142,7 +142,7 @@ def test_generated_main(tmp_path):
     """main.star loads the engine and each factory, and defines REGISTRY."""
     root = _copy_root(tmp_path / "root")
     source = parse_source(_source())
-    main = generate_main(source, root / ".declarative-build" / "core-v0.1.0", root)
+    main = generate_main(source, root / ".declarative-build" / "core-v0.1.1", root)
     assert main == (
         'load("../../python/michelangelo/uniflow/declarative/engine.star", "run")\n'
         'load("../../python/michelangelo/uniflow/plugins/ray/task.star",'
@@ -166,8 +166,8 @@ def test_release_file_fields(tmp_path):
     """The release file holds what ParseRelease reads, and the tar digest."""
     tar_bytes, release = _assemble(_copy_root(tmp_path / "root"), tmp_path / "out")
     assert release == {
-        "version": "core-v0.1.0",
-        "artifact": "s3://default/interpreters/core-v0.1.0.tar.gz",
+        "version": "core-v0.1.1",
+        "artifact": "s3://default/interpreters/core-v0.1.1.tar.gz",
         "digest": "sha256:" + hashlib.sha256(tar_bytes).hexdigest(),
         "task_types": {
             "core/ray": {
@@ -256,7 +256,7 @@ def _retry_attempts_field(doc):
 
 
 def _version_newline(doc):
-    doc["version"] = "core-v0.1.0\n"
+    doc["version"] = "core-v0.1.1\n"
 
 
 def _capabilities_not_list(doc):
@@ -322,7 +322,7 @@ def _non_ascii_factory(doc):
         ),
         (
             _version_newline,
-            'release source: version "core-v0.1.0\\n"'
+            'release source: version "core-v0.1.1\\n"'
             " must match [A-Za-z0-9][A-Za-z0-9._-]*",
         ),
         (
@@ -398,7 +398,7 @@ def test_assemble_same_output_is_noop(tmp_path):
     root = _copy_root(tmp_path / "root")
     out = tmp_path / "out"
     first, _ = _assemble(root, out)
-    paths = [out / "core-v0.1.0.tar.gz", out / "core-v0.1.0.yaml"]
+    paths = [out / "core-v0.1.1.tar.gz", out / "core-v0.1.1.yaml"]
     before = [p.stat().st_mtime_ns for p in paths]
     second, _ = _assemble(root, out)
     assert first == second
@@ -411,7 +411,7 @@ def test_assemble_restores_release_file(tmp_path):
     root = _copy_root(tmp_path / "root")
     out = tmp_path / "out"
     _, release = _assemble(root, out)
-    (out / "core-v0.1.0.yaml").unlink()
+    (out / "core-v0.1.1.yaml").unlink()
     _, again = _assemble(root, out)
     assert again == release
 
@@ -421,16 +421,16 @@ def test_assemble_refuses_changed_release(tmp_path):
     root = _copy_root(tmp_path / "root")
     out = tmp_path / "out"
     _assemble(root, out)
-    release = (out / "core-v0.1.0.yaml").read_text()
+    release = (out / "core-v0.1.1.yaml").read_text()
     engine = root / "python/michelangelo/uniflow/declarative/engine.star"
     engine.write_text(engine.read_text() + "\nEXTRA = 1\n")
     with pytest.raises(FileExistsError) as e:
         _assemble(root, out)
     assert str(e.value) == (
-        f"{out / 'core-v0.1.0.tar.gz'} exists with other bytes;"
+        f"{out / 'core-v0.1.1.tar.gz'} exists with other bytes;"
         " bump the version in the release source"
     )
-    assert (out / "core-v0.1.0.yaml").read_text() == release
+    assert (out / "core-v0.1.1.yaml").read_text() == release
 
 
 def test_assemble_refuses_changed_schema_with_same_tar(tmp_path):
@@ -438,18 +438,18 @@ def test_assemble_refuses_changed_schema_with_same_tar(tmp_path):
     root = _copy_root(tmp_path / "root")
     out = tmp_path / "out"
     tar, _ = _assemble(root, out)
-    release = (out / "core-v0.1.0.yaml").read_text()
+    release = (out / "core-v0.1.1.yaml").read_text()
     doc = _source()
     doc["task_types"]["core/ray"]["config"]["args"]["required"] = True
     (root / SOURCE).write_text(yaml.safe_dump(doc, sort_keys=False))
     with pytest.raises(FileExistsError) as e:
         _assemble(root, out)
     assert str(e.value) == (
-        f"{out / 'core-v0.1.0.yaml'} exists with other content;"
+        f"{out / 'core-v0.1.1.yaml'} exists with other content;"
         " bump the version in the release source"
     )
-    assert (out / "core-v0.1.0.yaml").read_text() == release
-    assert (out / "core-v0.1.0.tar.gz").read_bytes() == tar
+    assert (out / "core-v0.1.1.yaml").read_text() == release
+    assert (out / "core-v0.1.1.tar.gz").read_bytes() == tar
 
 
 def test_assemble_ignores_release_file_formatting(tmp_path):
@@ -457,7 +457,7 @@ def test_assemble_ignores_release_file_formatting(tmp_path):
     root = _copy_root(tmp_path / "root")
     out = tmp_path / "out"
     _, release = _assemble(root, out)
-    (out / "core-v0.1.0.yaml").write_text(yaml.safe_dump(release, sort_keys=True))
+    (out / "core-v0.1.1.yaml").write_text(yaml.safe_dump(release, sort_keys=True))
     _, again = _assemble(root, out)
     assert again == release
 
