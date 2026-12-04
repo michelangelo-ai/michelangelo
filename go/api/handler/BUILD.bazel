@@ -49,6 +49,7 @@ go_test(
     name = "go_default_test",
     srcs = [
         "builder_test.go",
+        "create_metadata_lookup_test.go",
         "handler_test.go",
         "handler_validation_test.go",
         "handler_wire_test.go",

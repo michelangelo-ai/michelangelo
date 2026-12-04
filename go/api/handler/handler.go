@@ -32,6 +32,9 @@ import (
 
 const (
 	apiActionLatencyMetric = "apiActionLatency"
+	// createMetadataLookupErrorsMetric counts Create calls whose metadata storage existence lookup failed with
+	// anything other than NotFound. Create proceeds to K8s/ETCD in that case.
+	createMetadataLookupErrorsMetric = "createMetadataLookupErrors"
 )
 
 // NewFakeAPIHandler creates an API handler with the provided k8s client.  This is used for unit test only.
@@ -92,7 +95,7 @@ func (handler *apiHandler) Create(ctx context.Context, obj ctrlRTClient.Object, 
 		return err
 	}
 
-	if metadataErr := handler.handleMetadataStorageForCreate(ctx, obj, objMeta); metadataErr != nil {
+	if metadataErr := handler.handleMetadataStorageForCreate(ctx, log, kind, obj, objMeta); metadataErr != nil {
 		return metadataErr
 	}
 
@@ -650,7 +653,8 @@ func getSpec(object any) (any, error) {
 }
 
 // handleMetadataStorageForCreate handles metadata storage logic during create operations
-func (handler *apiHandler) handleMetadataStorageForCreate(ctx context.Context, obj ctrlRTClient.Object, objMeta metav1.Object) error {
+func (handler *apiHandler) handleMetadataStorageForCreate(ctx context.Context, log logr.Logger, kind string,
+	obj ctrlRTClient.Object, objMeta metav1.Object) error {
 	if !storage.EnableMetadataStorage(&handler.conf) {
 		return nil
 	}
@@ -661,6 +665,13 @@ func (handler *apiHandler) handleMetadataStorageForCreate(ctx context.Context, o
 	if err == nil {
 		return status.Errorf(codes.AlreadyExists, "failed to create API object. An object of the same name already exists. namespace:%v, name: %v",
 			objMeta.GetNamespace(), objMeta.GetName())
+	}
+	if !utils.IsNotFoundError(err) {
+		// The lookup failed, so a name that already exists in metadata storage may be created again in K8s/ETCD.
+		// Only observe it for now; Create continues as if the object was not found.
+		code := status.Code(err).String()
+		handler.metrics.Tagged(map[string]string{"kind": kind, "code": code}).Counter(createMetadataLookupErrorsMetric).Inc(1)
+		log.Error(err, "Metadata storage lookup failed during create, continuing to create in K8s/ETCD", "code", code)
 	}
 
 	// Add ingester finalizer
