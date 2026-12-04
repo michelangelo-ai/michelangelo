@@ -392,8 +392,12 @@ tasks:
 On the sandbox, `ma sandbox create` and `ma sandbox sync` do these steps for
 `core-v0.1.0`. They upload the committed tar from
 `go/worker/declarative/testdata/release/` and load the release file. If the
-object at the `artifact` path has other bytes, the command stops. Do these
-steps only for another release.
+object at the `artifact` path has other bytes, the command stops.
+
+Do these steps only for another release. The commands show `core-v0.1.0`.
+For another release, use its source file, its version, and its own
+`artifact` path. Do not write over the object of a release that pipelines
+already pin.
 
 1. Build the release tar and the release file:
 
@@ -424,7 +428,10 @@ steps only for another release.
    ```
 
 1. Copy `core-v0.1.0.yaml` into the `releasesDir` of the apiserver, and
-   restart the apiserver. The startup log lists `core-v0.1.0`.
+   restart the apiserver. The startup log lists `core-v0.1.0`. The sandbox
+   apiserver reads its release files from a ConfigMap. For that apiserver,
+   set `apiserver.declarative.releases` through Helm, as described in
+   `helm/michelangelo/README.md`.
 
 > **Note:** Each apiserver replica loads its release files at startup. Copy a
 > new release file to every replica, and restart all replicas. Do this before
