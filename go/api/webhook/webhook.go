@@ -33,6 +33,7 @@ var Module = fx.Options(
 		getWebhookConversion,
 	),
 	fx.Invoke(StartWebhookServer),
+	fx.Invoke(StartCertExpiryReporter),
 )
 
 // Configuration is the webhook server configuration.
