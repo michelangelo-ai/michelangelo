@@ -508,9 +508,10 @@ def _sync(ns: argparse.Namespace):
     _kube_apply(_dir / "resources" / "michelangelo-config.yaml")
     _sync_config_from_secret()
     _helm_ensure_repos()
-    helm_args = _build_helm_set_args(ns) + declarative_helm_args(
+    # Generated defaults go first, so a caller's --set for the same key wins.
+    helm_args = declarative_helm_args(
         ns.declarative, ns.helm_workdir
-    )
+    ) + _build_helm_set_args(ns)
 
     if _helm_release_upgradable():
         # Healthy release: upgrade in-place, keeping infra running.
@@ -1062,9 +1063,10 @@ def _deploy_app_services(ns: argparse.Namespace):
     """Install the Michelangelo control plane via Helm."""
     _ensure_credentials_secret()
     _helm_ensure_repos()
-    helm_args = _build_helm_set_args(ns) + declarative_helm_args(
+    # Generated defaults go first, so a caller's --set for the same key wins.
+    helm_args = declarative_helm_args(
         ns.declarative, ns.helm_workdir
-    )
+    ) + _build_helm_set_args(ns)
     _helm_adopt_orphaned_resources(helm_args)
     _exec(
         "helm",

@@ -732,6 +732,7 @@ class DeclarativeHelmWiringTest(TestCase):
         """Start each test with empty call logs."""
         self.events = []
         self.helm_calls = []
+        self.helm_args = []
 
     def _fake_declarative(self, enabled, workdir):
         self.events.append(("declarative", enabled))
@@ -744,6 +745,7 @@ class DeclarativeHelmWiringTest(TestCase):
     def _record_helm(self, args):
         if args[0] != "helm" or args[1] not in ("upgrade", "install", "template"):
             return
+        self.helm_args.append(args)
         if "apiserver.declarative.enabled=false" in args:
             self.helm_calls.append((args[1], "off"))
             return
@@ -854,6 +856,18 @@ class DeclarativeHelmWiringTest(TestCase):
                 ("install", "version: core-v0.1.0\n"),
             ],
         )
+
+    def test_caller_set_comes_after_the_declarative_args(self):
+        """A caller's `--set` for a declarative key overrides the generated value."""
+        override = "apiserver.declarative.defaultInterpreter=custom-v1"
+        for argv, status in ((["create"], None), (["sync"], "deployed")):
+            self.helm_args = []
+            self._main([*argv, "--set", override], release_status=status)
+            for args in self.helm_args:
+                [release_at] = [
+                    i for i, a in enumerate(args) if a.startswith(self._RELEASE_ARG)
+                ]
+                self.assertGreater(args.index(override), release_at, args[:2])
 
     def test_no_declarative_reaches_helm_upgrade(self):
         """`sync --no-declarative` turns the feature off in `helm upgrade`."""
