@@ -30,7 +30,6 @@ sandbox, and how to run one.
 | `releases/mock-v2.yaml` | Mock release that adds `timeout_seconds` to `mock/python`. Use it to change the pin. |
 | `apiserver/declarative-test.yaml` | Apiserver config overlay. It turns on the feature and loads the mock releases. |
 | `pipelines/training.yaml` | Valid pipeline: parameters, parallel tasks, retry, a task output reference, and a failure handler. |
-| `pipelines/run.yaml` | PipelineRun of `declarative-training`. |
 | `pipelines/invalid/*.yaml` | Pipelines that the apiserver rejects. The first line of each file names the error. |
 
 The mock releases use `mock://` artifacts and placeholder digests. No blob
@@ -474,12 +473,6 @@ The apiserver converts each value by the declared parameter type:
   Other numbers reach the task as floats.
 - A `list` or `dict` value can nest 32 levels at most.
 - The resolved parameter values can have at most 256 KiB in JSON.
-
-You can also apply a PipelineRun file, such as `pipelines/run.yaml`:
-
-```bash
-poetry run ma pipeline_run apply -f examples/declarative/pipelines/run.yaml
-```
 
 The apiserver checks each declarative run before it creates the run. It
 rejects the run in these cases:
