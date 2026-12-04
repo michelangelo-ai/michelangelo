@@ -72,6 +72,7 @@ export function TruncatedText({ children, overrides }: Props) {
   const [css] = useStyletron();
   const [isOverflowing, setIsOverflowing] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const anchorStyle = overrides?.Anchor?.style;
 
   useEffect(() => {
     const handleResize = () => {
@@ -84,7 +85,7 @@ export function TruncatedText({ children, overrides }: Props) {
     window.addEventListener('resize', handleResize);
 
     return () => window.removeEventListener('resize', handleResize);
-  }, [children]);
+  }, [children, anchorStyle]);
 
   const anchorContent = (
     <div
