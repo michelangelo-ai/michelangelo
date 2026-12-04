@@ -39,7 +39,7 @@ IMAGE_PULL_POLICY = os.environ.get("IMAGE_PULL_POLICY", "Never")
 #
 # Parameters:
 #     task_path (str): The path to the Ray task to be executed. Ex: uber.ai.michelangelo.sandbox.bert_cola.train.train
-#     cache_version (str, optional): The version of the cache to use. If not provided, we will use a default cache version calculated from the image id and apply_to_local_diff/draft.
+#     cache_version (str, optional): The version of the cache to use. If not provided, we will use a default cache version calculated from the task image and, when file sync is on, the synced files.
 #     cache_enabled (bool, optional): If True, the task will try to reuse cached results if the same task is run with the same arguments. Otherwise, the task will always run and produce a new cached result.
 #     head_cpu (int, optional): The number of CPUs for the head node.
 #     head_memory (str, optional): The memory allocation for the head node.

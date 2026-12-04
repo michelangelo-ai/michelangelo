@@ -64,12 +64,7 @@ class RemoteRun:
             environ["UF_METADATA_STORAGE_URL"] = self.metadata_storage_url
 
         if self.file_sync:
-            file_sync_tarball_url = DefaultFileSync(
-                docker_image=self.image,
-            ).create_and_upload_tarball()
-            if file_sync_tarball_url:
-                log.info(f"Setting UF_FILE_SYNC_TARBALL_URL to {file_sync_tarball_url}")
-                environ["UF_FILE_SYNC_TARBALL_URL"] = file_sync_tarball_url
+            environ.update(_upload_file_sync_tarball(self.image))
 
         for k, v in environ.items():
             log.info("environ: %s: %s", k, v)
@@ -208,6 +203,9 @@ class RemoteRunTemporal:
         if self.metadata_storage_url:
             environ["UF_METADATA_STORAGE_URL"] = self.metadata_storage_url
 
+        if self.file_sync:
+            environ.update(_upload_file_sync_tarball(self.image))
+
         for k, v in environ.items():
             log.info("environ: %s: %s", k, v)
 
@@ -233,14 +231,6 @@ class RemoteRunTemporal:
 
         log.debug("input: %s", input_list)
         log.info("input: total bytes: %d", len(input_list))
-
-        if self.file_sync:
-            file_sync_tarball_url = DefaultFileSync(
-                docker_image=self.image,
-            ).create_and_upload_tarball()
-            if file_sync_tarball_url:
-                log.info(f"Setting UF_FILE_SYNC_TARBALL_URL to {file_sync_tarball_url}")
-                environ["UF_FILE_SYNC_TARBALL_URL"] = file_sync_tarball_url
 
         cmd = ["temporal", "workflow", "start"]
 
@@ -318,6 +308,26 @@ class RemoteRunTemporal:
         print(
             "Dashboard:", f"{dashboard_url}/workflows/{workflow_id}/{run_id[0]}/summary"
         )
+
+
+def _upload_file_sync_tarball(image: str) -> dict[str, str]:
+    """Upload local code changes and return the environment that points a run at them.
+
+    Args:
+        image: Docker image the changes are applied on top of.
+
+    Returns:
+        dict[str, str]: The tarball URL and the digest of its files, or an empty
+            dict when there are no local changes.
+    """
+    file_sync = DefaultFileSync(docker_image=image)
+    tarball_url = file_sync.create_and_upload_tarball()
+    if not tarball_url:
+        return {}
+    return {
+        "UF_FILE_SYNC_TARBALL_URL": tarball_url,
+        "UF_FILE_SYNC_DIGEST": file_sync.content_digest,
+    }
 
 
 def _subprocess_run(args: list[str]) -> str:

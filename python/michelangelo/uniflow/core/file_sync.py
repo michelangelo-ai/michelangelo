@@ -21,6 +21,7 @@ Uses `run()` as the entry point (called by sitecustomize.py) to:
 3. Log the file sync process with [file_sync] prefix
 """
 
+import hashlib
 import io
 import logging
 import os
@@ -41,6 +42,53 @@ log = logging.getLogger(__name__)
 _file_sync_executed = False
 
 
+def tarball_content_digest(tarball: bytes) -> str:
+    """Return a SHA-256 hex digest of the files in a file sync tarball.
+
+    The digest covers the path, type, executable bit and content of every
+    member. Timestamps and member order do not affect it, so two tarballs of
+    the same files have the same digest.
+
+    Args:
+        tarball: Tar archive as bytes, compressed or not.
+
+    Returns:
+        str: The hex digest.
+    """
+    # Extraction lets a later member replace an earlier one of the same name,
+    # so only the last one counts.
+    member_digests = {}
+    with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:*") as tar:
+        # Members are read in archive order: seeking backwards in a compressed
+        # archive decompresses it again from the start.
+        for member in tar:
+            member_digests[member.name] = _member_digest(tar, member)
+
+    digest = hashlib.sha256()
+    for name in sorted(member_digests):
+        digest.update(member_digests[name])
+    return digest.hexdigest()
+
+
+def _member_digest(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
+    """Return a SHA-256 digest of one tarball member."""
+    content = tar.extractfile(member).read() if member.isfile() else b""
+    is_executable = bool(member.mode & 0o111)
+    parts = (
+        member.name.encode("utf-8", "surrogateescape"),
+        member.type,
+        bytes([is_executable]),
+        content,
+    )
+    digest = hashlib.sha256()
+    for part in parts:
+        # Without the length prefix, path "ab" with content b"c" and path "a"
+        # with content b"bc" would hash the same.
+        digest.update(len(part).to_bytes(8, "big"))
+        digest.update(part)
+    return digest.digest()
+
+
 class FileSync(ABC):
     """Abstract base class for file sync operations.
 
@@ -58,6 +106,9 @@ class FileSync(ABC):
         - upload_tarball(): Upload tarball to specific storage backend (S3, MinIO, etc.)
 
     Attributes:
+        content_digest: Digest of the files uploaded by
+            create_and_upload_tarball(), or an empty string when nothing was
+            uploaded
         _file_name: Cached random filename for the tarball
             (format: file-sync-{uuid}.tar.gz)
         _remote_file_path: Cached full remote storage path for the tarball
@@ -69,6 +120,7 @@ class FileSync(ABC):
 
     def __init__(self):
         """Initialize the FileSync instance."""
+        self.content_digest = ""
         self._file_name = None
         self._remote_file_path = None
 
@@ -255,7 +307,7 @@ class FileSync(ABC):
         untracked_files = untracked_result.stdout.strip().splitlines()
 
         # Combine both lists
-        all_changed_files = list(set(changed_files + untracked_files))
+        all_changed_files = sorted(set(changed_files + untracked_files))
 
         if not all_changed_files:
             log.info("No changed files found.")
@@ -283,9 +335,10 @@ class FileSync(ABC):
 
         Workflow:
         1. Call create_diff_tarball_bytes() to get changed files
-        2. Write tarball to temporary file
-        3. Upload to remote storage via upload_tarball()
-        4. Clean up temporary files
+        2. Record the digest of the changed files in content_digest
+        3. Write tarball to temporary file
+        4. Upload to remote storage via upload_tarball()
+        5. Clean up temporary files
 
         Returns:
             str: The remote storage URL if upload succeeded, empty string if no changes
@@ -299,6 +352,7 @@ class FileSync(ABC):
             if tarball is None:
                 log.info("No tarball created, skipping upload.")
                 return ""
+            self.content_digest = tarball_content_digest(tarball)
             with open(local_path, "wb") as f:
                 f.write(tarball)
             log.info(f"Uploading tarball to {self.get_remote_file_path()}")

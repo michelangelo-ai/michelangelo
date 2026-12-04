@@ -6,6 +6,7 @@ individual Starlark functions without needing the full Starlark runtime.
 """
 
 import ast
+import hashlib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -166,6 +167,116 @@ class TestGetCacheEnabled(unittest.TestCase):
         get_cache_enabled = self._load(decision={})
 
         self.assertEqual(self._call(get_cache_enabled), (False, ""))
+
+
+def _blake2b_hex(value, digest_size):
+    """Mimic the worker's hashlib.blake2b_hex builtin."""
+    return hashlib.blake2b(value.encode(), digest_size=digest_size).hexdigest()
+
+
+class TestGetCacheVersion(unittest.TestCase):
+    """Tests for get_cache_version()."""
+
+    IMAGE = "registry/my-workflow:latest"
+    TARBALL_URL = "s3://default/uniflow/file-sync-1.tar.gz"
+
+    def _cache_version(self, environ=None, cache_version=None):
+        globals_ = _base_globals()
+        globals_.update(
+            {
+                "CACHE_VERSION_ENV": "CACHE_VERSION",
+                "LABEL_VALUE_SIZE_LIMIT": 60,
+                "CACHE_KEY_RANDOM_PREFIX_DIGEST_SIZE": 4,
+                "os": SimpleNamespace(
+                    environ={"UF_TASK_IMAGE": self.IMAGE, **(environ or {})}
+                ),
+                "hashlib": SimpleNamespace(blake2b_hex=_blake2b_hex),
+            }
+        )
+        get_cache_version = _load_commons_functions(
+            "get_cache_version",
+            "get_task_image",
+            "get_file_sync_identity",
+            "get_label_value",
+            globals_=globals_,
+        )["get_cache_version"]
+        return get_cache_version(cache_version, "my_task", "GET")
+
+    def _synced_cache_version(self, digest, tarball_url=TARBALL_URL):
+        return self._cache_version(
+            environ={
+                "UF_FILE_SYNC_TARBALL_URL": tarball_url,
+                "UF_FILE_SYNC_DIGEST": digest,
+            }
+        )
+
+    def test_default_without_file_sync_is_the_image_hash(self):
+        """Runs without file sync keep the cache version they always had."""
+        self.assertEqual(self._cache_version(), _blake2b_hex(self.IMAGE, 16))
+
+    def test_file_sync_differs_from_the_bare_image(self):
+        """A run with synced files does not share results with the bare image."""
+        self.assertNotEqual(
+            self._synced_cache_version("digest-1"), self._cache_version()
+        )
+
+    def test_different_synced_files_differ(self):
+        """Two runs with different synced files do not share results."""
+        self.assertNotEqual(
+            self._synced_cache_version("digest-1"),
+            self._synced_cache_version("digest-2"),
+        )
+
+    def test_same_synced_files_in_another_upload_match(self):
+        """Uploading the same files again still hits the earlier results."""
+        self.assertEqual(
+            self._synced_cache_version("digest-1"),
+            self._synced_cache_version(
+                "digest-1", "s3://default/uniflow/file-sync-2.tar.gz"
+            ),
+        )
+
+    def test_file_sync_without_a_digest_never_matches_another_upload(self):
+        """A tarball of unknown content is only trusted to match itself."""
+        first = self._cache_version(
+            environ={"UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL}
+        )
+        second = self._cache_version(
+            environ={
+                "UF_FILE_SYNC_TARBALL_URL": "s3://default/uniflow/file-sync-2.tar.gz"
+            }
+        )
+
+        self.assertNotEqual(first, self._cache_version())
+        self.assertNotEqual(first, second)
+
+    def test_null_digest_counts_as_no_digest(self):
+        """A JSON null digest falls back to the tarball url like a missing one."""
+        url_only = {"UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL}
+
+        self.assertEqual(
+            self._cache_version({**url_only, "UF_FILE_SYNC_DIGEST": None}),
+            self._cache_version(url_only),
+        )
+
+    def test_digest_without_a_tarball_is_ignored(self):
+        """A run that syncs no files keeps the bare image's cache version."""
+        self.assertEqual(
+            self._cache_version({"UF_FILE_SYNC_DIGEST": "digest-1"}),
+            self._cache_version(),
+        )
+
+    def test_explicit_cache_version_ignores_file_sync(self):
+        """A version the user set stays under the user's control."""
+        environ = {
+            "UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL,
+            "UF_FILE_SYNC_DIGEST": "digest-1",
+        }
+
+        self.assertEqual(self._cache_version(environ, cache_version="v1"), "v1")
+        self.assertEqual(
+            self._cache_version({**environ, "CACHE_VERSION": "from-env"}), "from-env"
+        )
 
 
 class TestGetJobLogUrl(unittest.TestCase):

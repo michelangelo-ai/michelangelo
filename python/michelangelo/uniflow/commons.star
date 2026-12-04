@@ -168,10 +168,30 @@ def get_cache_version(cache_version, task_name, operation):
         )
 
     if cache_version == None:
-        image = get_task_image(task_name)
-        return hashlib.blake2b_hex(image, digest_size = 16)
+        code_identity = get_task_image(task_name) + get_file_sync_identity()
+        return hashlib.blake2b_hex(code_identity, digest_size = 16)
 
     return get_label_value(cache_version)
+
+def get_file_sync_identity():
+    """
+    Get the part of the default cache version that identifies a run's synced files.
+
+    Returns:
+        identity: "" when the run has no synced files. Otherwise a string built
+            from the digest of the synced files, so two uploads of the same
+            files share cached results, or from the tarball url when the run
+            has no digest.
+    """
+    tarball_url = os.environ.get("UF_FILE_SYNC_TARBALL_URL", "")
+    if not tarball_url:
+        return ""
+    digest = os.environ.get("UF_FILE_SYNC_DIGEST", "")
+    if not digest:
+        # Without a digest the files in the tarball are unknown. The url is
+        # unique to one upload, so no other upload shares its cached results.
+        return "+file-sync:" + tarball_url
+    return "+file-sync:" + digest
 
 # Get the cache keys for the task.
 #   Args:

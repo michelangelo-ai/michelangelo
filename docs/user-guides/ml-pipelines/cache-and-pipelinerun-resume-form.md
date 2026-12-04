@@ -49,6 +49,13 @@ In this configuration, the result of the task `feature_join` will be indexed wit
 * **Hash value of task input metadata** -- Users cannot specify this cache key. It is calculated by the serialized metadata of the task inputs. The task input metadata includes storage location, task data type, etc.
 * **User-defined cache_version** -- Users can specify this cache key with a string consisting of numbers, letters, `-` and `_`.
 
+If you leave `cache_version` unset, Uniflow picks one for you:
+
+* A pipeline run started with `ma pipeline run` or `ma pipeline dev-run` uses its own pipeline run name. It reuses another run's results only through [resume](#pipeline-run-resume).
+* A workflow started with `remote-run` uses a hash of the task image name and tag. With [file sync](./file-sync-testing-flow-runbook.md), the hash also covers the synced files: editing your local code produces a fresh result, and running the same edits again reuses it.
+
+The image is identified by its name and tag, not by its content. If you rebuild a tag such as `latest` with new code, a `remote-run` can still reuse results from the old build. Set `cache_version` or give each build its own tag.
+
 If `cache_enabled=True`, when executing `feature_join`, we will try to query the cached results with the above cache keys and skip the task if any cached results are hit.
 
 If `cache_enabled=False`, we will force rerun the `feature_join` task and the produced result will be indexed with the cache keys. Note that in this case, any existing cached result with the same cache keys will be overwritten by the new result.

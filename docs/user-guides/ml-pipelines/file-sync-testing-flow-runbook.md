@@ -77,6 +77,10 @@ ma pipeline dev-run --file-sync --file <path_to_pipeline.yaml>
 * **With Git metadata:** Only sends files that actually changed since the image was built  
 * **Without Git metadata:** Sends all your uncommitted changes (may include extra files)
 
+**File sync and task caching**
+
+With `remote-run`, a task that does not set `cache_version` caches its results under the image and the synced files together. If you change a synced file, the task runs again. If you run the same changes again, its cached result is reused. A run with file sync does not reuse results from a run of the same image without file sync. A task that sets `cache_version` keeps that version, so change it yourself when your edits should produce a new result. `ma pipeline dev-run` is not affected: each pipeline run has its own cache version. See [Uniflow caching and pipeline run resume](./cache-and-pipelinerun-resume-form.md#task-caching).
+
 ## What gets synced
 
 **Files included:**

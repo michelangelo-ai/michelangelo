@@ -11,7 +11,52 @@ from unittest.mock import MagicMock, mock_open, patch
 from michelangelo.uniflow.core.file_sync import (
     DefaultFileSync,
     FileSync,
+    tarball_content_digest,
 )
+
+
+def _member(
+    name: str,
+    content: bytes = b"",
+    mode: int = 0o644,
+    type_: bytes = tarfile.REGTYPE,
+) -> tuple[tarfile.TarInfo, bytes]:
+    """Describe one tarball member and its content."""
+    info = tarfile.TarInfo(name)
+    info.size = len(content)
+    info.mode = mode
+    info.type = type_
+    return info, content
+
+
+def _tarball_of(members: list[tuple[tarfile.TarInfo, bytes]], mtime: int = 0) -> bytes:
+    """Build a gzipped tarball holding the given members, in the given order."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for info, content in members:
+            info.mtime = mtime
+            tar.addfile(info, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+def _tarball(files: dict[str, bytes], mtime: int = 0) -> bytes:
+    """Build a gzipped tarball holding the given files, in the given order."""
+    return _tarball_of(
+        [_member(name, content) for name, content in files.items()], mtime
+    )
+
+
+def _git_reporting(repo: Path, changed_files: list[str]):
+    """Fake `git` that reports the given repo root and changed files."""
+
+    def run(cmd, **kwargs):
+        if "--show-toplevel" in cmd:
+            return MagicMock(stdout=str(repo))
+        if "diff" in cmd:
+            return MagicMock(stdout="\n".join(changed_files))
+        return MagicMock(stdout="")
+
+    return run
 
 
 class _TestableFileBuilder(FileSync):
@@ -118,7 +163,7 @@ class TestFileSync(unittest.TestCase):
         with (
             patch(
                 "michelangelo.uniflow.core.file_sync.FileSync.create_diff_tarball_bytes",
-                return_value=b"fake-bytes",
+                return_value=_tarball({"a.py": b"a"}),
             ) as mock_tarball,
             patch(
                 "michelangelo.uniflow.core.file_sync.FileSync.get_file_name",
@@ -149,8 +194,33 @@ class TestFileSync(unittest.TestCase):
         ):
             result = self.builder.create_and_upload_tarball()
             self.assertEqual(result, "")
+            self.assertEqual(self.builder.content_digest, "")
             mock_tarball.assert_called_once()
             mock_upload.assert_not_called()
+
+    def test_create_and_upload_tarball_records_content_digest(self):
+        """The digest of the uploaded files is available after the upload."""
+        tarball = _tarball({"a.py": b"a"})
+        with patch.object(FileSync, "create_diff_tarball_bytes", return_value=tarball):
+            self.builder.create_and_upload_tarball()
+
+        self.assertEqual(self.builder.content_digest, tarball_content_digest(tarball))
+
+    def test_diff_tarball_digest_ignores_file_timestamps(self):
+        """Touching a changed file without editing it keeps the digest."""
+        with tempfile.TemporaryDirectory() as repo_dir:
+            repo = Path(repo_dir)
+            changed_file = repo / "task.py"
+            changed_file.write_text("print('task')")
+
+            fake_git = _git_reporting(repo, ["task.py"])
+            with patch("subprocess.run", side_effect=fake_git):
+                first = self.builder.create_diff_tarball_bytes()
+                os.utime(changed_file, (0, 0))
+                second = self.builder.create_diff_tarball_bytes()
+
+        self.assertNotEqual(first, second)
+        self.assertEqual(tarball_content_digest(first), tarball_content_digest(second))
 
     def test_get_git_sha(self):
         """Test that get_git_sha returns the correct Git SHA."""
@@ -159,6 +229,75 @@ class TestFileSync(unittest.TestCase):
         )
         git_sha = self.builder.get_git_sha()
         self.assertEqual(git_sha, "0241feca9a6a681c917c3bb712dcb62918522aed")
+
+
+class TestTarballContentDigest(unittest.TestCase):
+    """Unit tests for tarball_content_digest()."""
+
+    def test_same_files_in_different_archives_match(self):
+        """Archive timestamps and member order do not change the digest."""
+        first = _tarball({"a.py": b"a", "b.py": b"b"}, mtime=1)
+        second = _tarball({"b.py": b"b", "a.py": b"a"}, mtime=2)
+
+        self.assertNotEqual(first, second)
+        self.assertEqual(tarball_content_digest(first), tarball_content_digest(second))
+
+    def test_changed_content_differs(self):
+        """Editing a file changes the digest."""
+        self.assertNotEqual(
+            tarball_content_digest(_tarball({"a.py": b"a"})),
+            tarball_content_digest(_tarball({"a.py": b"changed"})),
+        )
+
+    def test_renamed_file_differs(self):
+        """The same bytes under another path change the digest."""
+        self.assertNotEqual(
+            tarball_content_digest(_tarball({"a.py": b"a"})),
+            tarball_content_digest(_tarball({"b.py": b"a"})),
+        )
+
+    def test_bytes_moved_between_path_and_content_differ(self):
+        """A path and its content cannot be confused with each other."""
+        self.assertNotEqual(
+            tarball_content_digest(_tarball({"ab": b"c"})),
+            tarball_content_digest(_tarball({"a": b"bc"})),
+        )
+
+    def test_directory_differs_from_empty_file(self):
+        """A directory is told apart from an empty file of the same name."""
+        self.assertNotEqual(
+            tarball_content_digest(
+                _tarball_of([_member("pkg", type_=tarfile.DIRTYPE)])
+            ),
+            tarball_content_digest(_tarball_of([_member("pkg")])),
+        )
+
+    def test_executable_bit_differs(self):
+        """Making a file executable changes the digest."""
+        self.assertNotEqual(
+            tarball_content_digest(_tarball_of([_member("run.sh", b"a", mode=0o644)])),
+            tarball_content_digest(_tarball_of([_member("run.sh", b"a", mode=0o755)])),
+        )
+
+    def test_other_mode_bits_match(self):
+        """Permission bits that depend on the local umask do not change the digest."""
+        self.assertEqual(
+            tarball_content_digest(_tarball_of([_member("a.py", b"a", mode=0o644)])),
+            tarball_content_digest(_tarball_of([_member("a.py", b"a", mode=0o664)])),
+        )
+
+    def test_last_member_of_a_name_wins(self):
+        """Only the member that extraction keeps counts."""
+        old_then_new = _tarball_of([_member("a.py", b"old"), _member("a.py", b"new")])
+        new_then_old = _tarball_of([_member("a.py", b"new"), _member("a.py", b"old")])
+        only_new = _tarball({"a.py": b"new"})
+
+        self.assertEqual(
+            tarball_content_digest(old_then_new), tarball_content_digest(only_new)
+        )
+        self.assertNotEqual(
+            tarball_content_digest(new_then_old), tarball_content_digest(only_new)
+        )
 
 
 class TestDefaultFileSync(unittest.TestCase):
@@ -305,7 +444,7 @@ class TestDefaultFileSync(unittest.TestCase):
             mock_from_env.return_value = mock_client
 
             # Mock tarball creation
-            mock_create_tarball.return_value = b"fake tarball bytes"
+            mock_create_tarball.return_value = _tarball({"a.py": b"a"})
 
             # Mock fsspec upload
             mock_remote_file = MagicMock()
