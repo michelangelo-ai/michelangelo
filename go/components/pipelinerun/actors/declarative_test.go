@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/gogo/protobuf/jsonpb"
@@ -136,6 +137,49 @@ func TestDeclarativeStartFailure(t *testing.T) {
 			msg: `run input environ key "UF_TASK_IMAGE" is not supported for declarative pipelines; only LAST_SCHEDULE_TIMESTAMP is allowed`,
 		},
 		{
+			name: "unknown run input key",
+			edit: func(run *v2.PipelineRun) {
+				run.Spec.Input = &pbtypes.Struct{Fields: map[string]*pbtypes.Value{"parameterMap": strValue("x")}}
+			},
+			msg: `run input key "parameterMap" is not supported for declarative pipelines`,
+		},
+		{
+			name: "parameter_map is not a struct",
+			edit: func(run *v2.PipelineRun) {
+				run.Spec.Input = &pbtypes.Struct{Fields: map[string]*pbtypes.Value{"parameter_map": strValue("epochs=5")}}
+			},
+			msg: "run input parameter_map must be a struct",
+		},
+		{
+			name: "override is not a string",
+			edit: func(run *v2.PipelineRun) {
+				run.Spec.Input = parameterMap(map[string]*pbtypes.Value{"epochs": {Kind: &pbtypes.Value_NumberValue{NumberValue: 5}}})
+			},
+			msg: `parameter "epochs": parameter_map value must be a string`,
+		},
+		{
+			name: "override names an undeclared parameter",
+			edit: func(run *v2.PipelineRun) {
+				run.Spec.Input = parameterMap(map[string]*pbtypes.Value{"epocs": strValue("5")})
+			},
+			msg: `parameter "epocs": is not declared by the pipeline`,
+		},
+		{
+			name: "override does not convert",
+			edit: func(run *v2.PipelineRun) {
+				run.Spec.Input = parameterMap(map[string]*pbtypes.Value{"epochs": strValue("2.0")})
+			},
+			msg: `parameter "epochs": override "2.0" is not an integer`,
+		},
+		{
+			name: "override is too large",
+			edit: func(run *v2.PipelineRun) {
+				run.Spec.Input = parameterMap(map[string]*pbtypes.Value{"dataset": strValue(strings.Repeat("x", 256<<10))})
+			},
+			msg: "run input parameter_map is larger than 256 KiB",
+		},
+		{
+			// The pipeline gained a required parameter after the trigger check.
 			name: "parameter has no default",
 			edit: func(run *v2.PipelineRun) {
 				manifest := run.Status.SourcePipeline.Pipeline.Spec.Manifest
@@ -146,7 +190,7 @@ func TestDeclarativeStartFailure(t *testing.T) {
 				require.NoError(t, err)
 				manifest.Content = &pbtypes.Any{TypeUrl: declarative.TypeURL, Value: raw}
 			},
-			msg: "parameter batch is required; parameter overrides are not supported yet",
+			msg: `parameter "batch": is required; set it in parameter_map`,
 		},
 		{
 			// A default with no kind decodes, and has no JSON form.
@@ -161,7 +205,7 @@ func TestDeclarativeStartFailure(t *testing.T) {
 				manifest.Content = &pbtypes.Any{TypeUrl: declarative.TypeURL, Value: raw}
 			},
 			msg:            "cannot build the interpreter arguments from the declarative spec",
-			extraLogFields: map[string]interface{}{"error": "marshal *v2.DeclarativeWorkflow: nil Value"},
+			extraLogFields: map[string]interface{}{"error": "marshal *types.Value: nil Value"},
 		},
 		{
 			name: "fetch fails",
@@ -233,6 +277,16 @@ func TestDeclarativeStartFailure(t *testing.T) {
 	}
 }
 
+func strValue(s string) *pbtypes.Value {
+	return &pbtypes.Value{Kind: &pbtypes.Value_StringValue{StringValue: s}}
+}
+
+func parameterMap(fields map[string]*pbtypes.Value) *pbtypes.Struct {
+	return &pbtypes.Struct{Fields: map[string]*pbtypes.Value{
+		"parameter_map": {Kind: &pbtypes.Value_StructValue{StructValue: &pbtypes.Struct{Fields: fields}}},
+	}}
+}
+
 // startCall records the inputs of one StartWorkflow call.
 type startCall struct {
 	tar    []byte
@@ -297,6 +351,29 @@ func TestDeclarativeStart(t *testing.T) {
 		"CACHE_ENABLED":           "false",
 		"CACHE_VERSION":           declRunName,
 	}, got.env)
+}
+
+func TestDeclarativeStartAppliesOverrides(t *testing.T) {
+	f := loadDeclFixture(t)
+	ctrl := gomock.NewController(t)
+	var got startCall
+	actor := declActor(t, ctrl, func(w *workflowclientMock.MockWorkflowClient, b *blobstoreMock.MockBlobStoreClient) {
+		b.EXPECT().Get(gomock.Any(), declArtifact).Return(f.tar, nil)
+		expectStart(t, w, &got)
+	})
+	run := f.run()
+	run.Spec.Input = parameterMap(map[string]*pbtypes.Value{
+		"epochs": strValue("5"),
+		"flags":  strValue(`{"b": [2.0, 1.5]}`),
+		"lr":     strValue("0.01"),
+	})
+
+	_, err := actor.Run(context.Background(), run, nil)
+	require.NoError(t, err)
+	require.Len(t, got.args, 2)
+	params, err := json.Marshal(got.args[1])
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"dataset": "s3://d", "epochs": 5, "flags": {"b": [2, 1.5]}, "lr": 0.01}`, string(params))
 }
 
 func TestDeclarativeStartResume(t *testing.T) {

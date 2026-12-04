@@ -3,20 +3,33 @@
 Tests helper functions for pipeline run generation.
 """
 
+from argparse import ArgumentParser
 from datetime import datetime, timezone
 from inspect import Parameter, Signature
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
+from google.protobuf.json_format import MessageToDict
+from grpc import RpcError, StatusCode
+
+from michelangelo.cli.mactl.crd import CRD
 from michelangelo.cli.mactl.plugins.entity.pipeline.run import (
     _build_notifications,
     _split_csv,
+    add_function_signature,
     convert_crd_metadata_pipeline_run,
     generate_pipeline_run_name,
     generate_pipeline_run_object,
     generate_run,
+    parse_params,
     parse_resume_from,
 )
+from michelangelo.gen.api.v2.pipeline_pb2 import PipelineManifest
+from michelangelo.gen.api.v2.pipeline_run_svc_pb2 import (
+    CreatePipelineRunRequest,
+    CreatePipelineRunResponse,
+)
+from michelangelo.gen.api.v2.pipeline_svc_pb2 import GetPipelineResponse
 
 
 class PipelineRunTest(TestCase):
@@ -193,6 +206,7 @@ class PipelineRunTest(TestCase):
             notify_slack=None,
             notify_email=None,
             notify_on=None,
+            parameter_map=None,
         )
 
     @patch(
@@ -227,6 +241,7 @@ class PipelineRunTest(TestCase):
             notify_slack=None,
             notify_email=None,
             notify_on=None,
+            parameter_map=None,
         )
 
     @patch("michelangelo.cli.mactl.plugins.entity.pipeline.run.get_service_name")
@@ -556,3 +571,215 @@ class PipelineRunTest(TestCase):
                 notify_on=["INVALID"],
             )
         self.assertIn("INVALID", str(ctx.exception))
+
+
+class PipelineRunParamTest(TestCase):
+    """Tests for `ma pipeline run --param`."""
+
+    def test_parse_params(self):
+        """Split each flag on the first equals sign."""
+        self.assertEqual(
+            parse_params(["epochs=5", "layers=[64,32]", "expr=a=b", "tag="]),
+            {"epochs": "5", "layers": "[64,32]", "expr": "a=b", "tag": ""},
+        )
+
+    def test_param_flag_parses_repeated_values(self):
+        """The run parser collects each --param into params."""
+        crd = CRD("pipeline", "michelangelo.api.v2.PipelineService", [])
+        add_function_signature(crd)
+        parser = ArgumentParser()
+        crd.configure_parser("run", parser)
+        args = parser.parse_args(
+            ["-n", "ns", "--name", "p", "--param", "a=1", "--param", "b=x=y"]
+        )
+        self.assertEqual(args.params, ["a=1", "b=x=y"])
+        self.assertIsNone(parser.parse_args(["-n", "ns", "--name", "p"]).params)
+        self.assertIn("params", crd._read_signatures("run").parameters)
+
+    def test_parse_params_none(self):
+        """No flag gives no parameters."""
+        self.assertEqual(parse_params(None), {})
+
+    def test_parse_params_rejects_missing_equals(self):
+        """A flag with no equals sign is an error."""
+        with self.assertRaises(ValueError) as ctx:
+            parse_params(["epochs"])
+        self.assertEqual(str(ctx.exception), "--param 'epochs' must be NAME=VALUE")
+
+    def test_parse_params_rejects_empty_name(self):
+        """A flag with no name is an error."""
+        with self.assertRaises(ValueError) as ctx:
+            parse_params(["=5"])
+        self.assertEqual(str(ctx.exception), "--param '=5' has an empty name")
+
+    def test_parse_params_rejects_duplicate(self):
+        """The same name two times is an error."""
+        with self.assertRaises(ValueError) as ctx:
+            parse_params(["epochs=5", "epochs=6"])
+        self.assertEqual(str(ctx.exception), "--param 'epochs' is set more than once")
+
+    @patch("michelangelo.cli.mactl.plugins.entity.pipeline.run.get_user_name")
+    def test_generate_pipeline_run_object_with_parameter_map(self, mock_user):
+        """Parameters go to spec.input.parameter_map."""
+        mock_user.return_value = "u"
+        result = generate_pipeline_run_object(
+            run_name="r",
+            pipeline_name="p",
+            namespace="ns",
+            parameter_map={"epochs": "5"},
+        )
+        self.assertEqual(result["spec"]["input"], {"parameter_map": {"epochs": "5"}})
+
+    @patch("michelangelo.cli.mactl.plugins.entity.pipeline.run.get_user_name")
+    def test_generate_pipeline_run_object_without_parameter_map(self, mock_user):
+        """No parameters give no spec.input."""
+        mock_user.return_value = "u"
+        result = generate_pipeline_run_object(
+            run_name="r", pipeline_name="p", namespace="ns"
+        )
+        self.assertNotIn("input", result["spec"])
+
+
+@patch("michelangelo.cli.mactl.plugins.entity.pipeline.run.get_user_name")
+@patch("michelangelo.cli.mactl.plugins.entity.pipeline.run.get_service_name")
+@patch("michelangelo.cli.mactl.plugins.entity.pipeline.run.get_methods_from_service")
+@patch("michelangelo.cli.mactl.plugins.entity.pipeline.run.get_message_class_by_name")
+class PipelineRunParamCallTest(TestCase):
+    """Runs the generated run function against a fake channel."""
+
+    def _run(self, mock_get_class, mock_get_methods, mock_service, mock_user, **kwargs):
+        mock_user.return_value = "u"
+        mock_service.return_value = "michelangelo.api.v2.PipelineRunService"
+        method = MagicMock()
+        method.input_type = ".michelangelo.api.v2.CreatePipelineRunRequest"
+        method.output_type = ".michelangelo.api.v2.CreatePipelineRunResponse"
+        mock_get_methods.return_value = ({"CreatePipelineRun": method}, MagicMock())
+        mock_get_class.side_effect = [
+            CreatePipelineRunRequest,
+            CreatePipelineRunResponse,
+        ]
+        channel = MagicMock()
+        create = channel.unary_unary.return_value
+        create.return_value = CreatePipelineRunResponse()
+        create.side_effect = kwargs.pop("create_error", None)
+        crd = MagicMock()
+        crd.metadata = []
+        crd.func_crd_metadata_converter = convert_crd_metadata_pipeline_run
+        crd._read_signatures.return_value = Signature(
+            [
+                Parameter("self", Parameter.POSITIONAL_OR_KEYWORD),
+                Parameter("namespace", Parameter.POSITIONAL_OR_KEYWORD),
+                Parameter("name", Parameter.POSITIONAL_OR_KEYWORD),
+                Parameter("params", Parameter.POSITIONAL_OR_KEYWORD, default=None),
+                Parameter("dry_run", Parameter.POSITIONAL_OR_KEYWORD, default=False),
+            ]
+        )
+        crd._get.return_value = kwargs.pop("pipeline", None)
+        if "get_error" in kwargs:
+            crd._get.side_effect = kwargs.pop("get_error")
+        generate_run(crd, channel)
+        self.create = create
+        with patch("builtins.print"):
+            crd.run(namespace="ns", name="p", **kwargs)
+        return crd, create
+
+    @staticmethod
+    def _pipeline(manifest_type):
+        response = GetPipelineResponse()
+        response.pipeline.spec.manifest.type = manifest_type
+        return response
+
+    def test_param_sends_parameter_map(self, *mocks):
+        """A declarative pipeline gets the parameters as text."""
+        crd, create = self._run(
+            *mocks,
+            pipeline=self._pipeline(
+                PipelineManifest.PIPELINE_MANIFEST_TYPE_DECLARATIVE
+            ),
+            params=["epochs=5", "layers=[64,32]"],
+        )
+        crd._get.assert_called_once_with(namespace="ns", name="p")
+        request = create.call_args.args[0]
+        self.assertEqual(
+            MessageToDict(request.pipeline_run.spec.input),
+            {"parameter_map": {"epochs": "5", "layers": "[64,32]"}},
+        )
+        self.assertEqual(list(request.create_options.dryRun), [])
+
+    def test_dry_run_with_param(self, *mocks):
+        """A dry run sends the parameters for the server check."""
+        _, create = self._run(
+            *mocks,
+            pipeline=self._pipeline(
+                PipelineManifest.PIPELINE_MANIFEST_TYPE_DECLARATIVE
+            ),
+            params=["epochs=2.0"],
+            dry_run=True,
+        )
+        request = create.call_args.args[0]
+        self.assertEqual(list(request.create_options.dryRun), ["All"])
+        self.assertEqual(
+            MessageToDict(request.pipeline_run.spec.input),
+            {"parameter_map": {"epochs": "2.0"}},
+        )
+
+    def test_no_param_does_not_get_the_pipeline(self, *mocks):
+        """A run without --param does not read the pipeline."""
+        crd, create = self._run(*mocks)
+        crd._get.assert_not_called()
+        request = create.call_args.args[0]
+        self.assertFalse(request.pipeline_run.spec.HasField("input"))
+
+    def test_param_rejects_non_declarative_pipeline(self, *mocks):
+        """--param on another pipeline type creates no run."""
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(
+                *mocks,
+                pipeline=self._pipeline(
+                    PipelineManifest.PIPELINE_MANIFEST_TYPE_UNIFLOW
+                ),
+                params=["epochs=5"],
+            )
+        self.assertEqual(
+            str(ctx.exception), "Error: --param works only for declarative pipelines"
+        )
+        self.create.assert_not_called()
+
+    def test_param_fails_on_get_error(self, *mocks):
+        """A failed pipeline read creates no run."""
+        err = RpcError()
+        err.code = lambda: StatusCode.NOT_FOUND
+        err.details = lambda: "pipeline p not found"
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(*mocks, get_error=err, params=["epochs=5"])
+        self.assertEqual(str(ctx.exception), "Error: NOT_FOUND: pipeline p not found")
+        self.create.assert_not_called()
+
+    def test_param_rejects_bad_flag_before_get(self, *mocks):
+        """A bad flag exits with one line before any call."""
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(*mocks, params=["epochs"])
+        self.assertEqual(
+            str(ctx.exception), "Error: --param 'epochs' must be NAME=VALUE"
+        )
+        self.create.assert_not_called()
+
+    def test_server_rejection_exits_with_one_line(self, *mocks):
+        """A rejected create exits with the code and the server message."""
+        err = RpcError()
+        err.code = lambda: StatusCode.INVALID_ARGUMENT
+        err.details = lambda: 'parameter "epochs": override "2.0" is not an integer'
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(
+                *mocks,
+                pipeline=self._pipeline(
+                    PipelineManifest.PIPELINE_MANIFEST_TYPE_DECLARATIVE
+                ),
+                params=["epochs=2.0"],
+                create_error=err,
+            )
+        self.assertEqual(
+            str(ctx.exception),
+            'Error: INVALID_ARGUMENT: parameter "epochs": override "2.0" '
+            "is not an integer",
+        )

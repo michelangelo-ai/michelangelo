@@ -17,6 +17,7 @@ import (
 
 	pipelineapihook "github.com/michelangelo-ai/michelangelo/go/components/pipeline/apihook"
 	"github.com/michelangelo-ai/michelangelo/go/components/pipeline/declarative"
+	pipelinerunutils "github.com/michelangelo-ai/michelangelo/go/components/pipelinerun/actors/utils"
 	apipb "github.com/michelangelo-ai/michelangelo/proto-go/api"
 	v2 "github.com/michelangelo-ai/michelangelo/proto-go/api/v2"
 )
@@ -50,6 +51,10 @@ func num(f float64) *types.Value { return &types.Value{Kind: &types.Value_Number
 
 func structOf(fields map[string]*types.Value) *types.Value {
 	return &types.Value{Kind: &types.Value_StructValue{StructValue: &types.Struct{Fields: fields}}}
+}
+
+func overrides(fields map[string]*types.Value) *types.Struct {
+	return &types.Struct{Fields: map[string]*types.Value{"parameter_map": structOf(fields)}}
 }
 
 func listOf(values ...*types.Value) *types.Value {
@@ -228,13 +233,13 @@ func TestBeforeCreate_DeclarativeRun(t *testing.T) {
 			name: "task_configs", enabled: true,
 			input: &types.Struct{Fields: map[string]*types.Value{"task_configs": structOf(map[string]*types.Value{})}},
 			code:  codes.InvalidArgument,
-			msg:   "run input task_configs is not supported for declarative pipelines",
+			msg:   `run input key "task_configs" is not supported for declarative pipelines`,
 		},
 		{
 			name: "workflow_config", enabled: true,
 			input: &types.Struct{Fields: map[string]*types.Value{"workflow_config": structOf(map[string]*types.Value{})}},
 			code:  codes.InvalidArgument,
-			msg:   "run input workflow_config is not supported for declarative pipelines",
+			msg:   `run input key "workflow_config" is not supported for declarative pipelines`,
 		},
 		{
 			name: "args", enabled: true,
@@ -249,10 +254,54 @@ func TestBeforeCreate_DeclarativeRun(t *testing.T) {
 			msg:   "run input kw_args must be empty for declarative pipelines",
 		},
 		{
-			name: "parameter_map", enabled: true,
-			input: &types.Struct{Fields: map[string]*types.Value{"parameter_map": structOf(map[string]*types.Value{"epochs": str("5")})}},
+			name: "valid override", enabled: true,
+			input: overrides(map[string]*types.Value{"epochs": str("5")}),
+		},
+		{
+			name: "unknown input key", enabled: true,
+			input: &types.Struct{Fields: map[string]*types.Value{"parameterMap": structOf(map[string]*types.Value{"epochs": str("5")})}},
 			code:  codes.InvalidArgument,
-			msg:   "parameter overrides are not supported yet",
+			msg:   `run input key "parameterMap" is not supported for declarative pipelines`,
+		},
+		{
+			name: "parameter_map is not a struct", enabled: true,
+			input: &types.Struct{Fields: map[string]*types.Value{"parameter_map": str("epochs=5")}},
+			code:  codes.InvalidArgument,
+			msg:   "run input parameter_map must be a struct",
+		},
+		{
+			name: "override is not a string", enabled: true,
+			input: overrides(map[string]*types.Value{"epochs": num(5)}),
+			code:  codes.InvalidArgument,
+			msg:   `parameter "epochs": parameter_map value must be a string`,
+		},
+		{
+			name: "override names an undeclared parameter", enabled: true,
+			input: overrides(map[string]*types.Value{"epocs": str("5")}),
+			code:  codes.InvalidArgument,
+			msg:   `parameter "epocs": is not declared by the pipeline`,
+		},
+		{
+			name: "override does not convert", enabled: true,
+			input: overrides(map[string]*types.Value{"epochs": str("2.0")}),
+			code:  codes.InvalidArgument,
+			msg:   `parameter "epochs": override "2.0" is not an integer`,
+		},
+		{
+			name: "override is too large", enabled: true,
+			workflow: func(w *v2.DeclarativeWorkflow) {
+				w.Parameters["tag"] = &v2.ParameterSpec{Type: v2.PARAMETER_TYPE_STRING, Default: str("")}
+			},
+			input: overrides(map[string]*types.Value{"tag": str(strings.Repeat("x", 256<<10))}),
+			code:  codes.InvalidArgument,
+			msg:   "run input parameter_map is larger than 256 KiB",
+		},
+		{
+			name: "required parameter with override", enabled: true,
+			workflow: func(w *v2.DeclarativeWorkflow) {
+				w.Parameters["batch"] = &v2.ParameterSpec{Type: v2.PARAMETER_TYPE_INTEGER, Required: true}
+			},
+			input: overrides(map[string]*types.Value{"batch": str("64")}),
 		},
 		{
 			name: "environ key", enabled: true,
@@ -275,7 +324,7 @@ func TestBeforeCreate_DeclarativeRun(t *testing.T) {
 				w.Parameters["batch"] = &v2.ParameterSpec{Type: v2.PARAMETER_TYPE_INTEGER, Required: true}
 			},
 			code: codes.InvalidArgument,
-			msg:  "parameter batch is required; parameter overrides are not supported yet",
+			msg:  `parameter "batch": is required; set it in parameter_map`,
 		},
 	} {
 		for _, src := range specSources {
@@ -469,6 +518,7 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 			UniflowTar: "s3://bucket/tar.gz",
 		}},
 	}
+	declarativeSource := func(t *testing.T) *v2.Pipeline { return pinnedPipeline(t, testNamespace, runWorkflow()) }
 	byName := func(name, namespace string) func(*testing.T) v2.PipelineRunSpec {
 		return func(*testing.T) v2.PipelineRunSpec {
 			return v2.PipelineRunSpec{Pipeline: &apipb.ResourceIdentifier{Name: name, Namespace: namespace}}
@@ -479,6 +529,7 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 		enabled bool
 		stored  func(t *testing.T) v2.PipelineRunSpec
 		update  func(spec *v2.PipelineRunSpec)
+		started func(t *testing.T) *v2.Pipeline
 		objects func(t *testing.T) []client.Object
 		code    codes.Code
 		msg     string
@@ -494,12 +545,32 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 			msg:  `interpreter pin "core-v1" does not equal the loaded release; re-apply the pipeline through the API`,
 		},
 		{
-			name: "parameter_map", enabled: true, stored: inline,
+			name: "valid override before start", enabled: true, stored: inline,
+			update: func(spec *v2.PipelineRunSpec) { spec.Input = overrides(map[string]*types.Value{"epochs": str("5")}) },
+		},
+		{
+			name: "invalid override before start", enabled: true, stored: inline,
+			update: func(spec *v2.PipelineRunSpec) { spec.Input = overrides(map[string]*types.Value{"epochs": str("2.0")}) },
+			code:   codes.InvalidArgument,
+			msg:    `parameter "epochs": override "2.0" is not an integer`,
+		},
+		{
+			name: "override after start", enabled: true, stored: inline, started: declarativeSource,
+			update: func(spec *v2.PipelineRunSpec) { spec.Input = overrides(map[string]*types.Value{"epochs": str("5")}) },
+			code:   codes.FailedPrecondition,
+			msg:    "the run input cannot change after the run starts",
+		},
+		{
+			name: "kill after start", enabled: true, stored: inline, started: declarativeSource,
+			update: func(spec *v2.PipelineRunSpec) { spec.Kill = true },
+		},
+		{
+			name: "non-declarative input change after start", enabled: false, stored: byName("uniflow", testNamespace),
+			started: func(*testing.T) *v2.Pipeline { return uniflow },
 			update: func(spec *v2.PipelineRunSpec) {
-				spec.Input = &types.Struct{Fields: map[string]*types.Value{"parameter_map": structOf(map[string]*types.Value{"epochs": str("5")})}}
+				spec.Input = &types.Struct{Fields: map[string]*types.Value{"environ": structOf(map[string]*types.Value{"UF_TASK_IMAGE": str("img")})}}
 			},
-			code: codes.InvalidArgument,
-			msg:  "parameter overrides are not supported yet",
+			objects: func(*testing.T) []client.Object { return []client.Object{uniflow} },
 		},
 		{
 			name: "pipeline in another namespace", enabled: true, stored: inline,
@@ -530,6 +601,10 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stored := &v2.PipelineRun{ObjectMeta: metav1.ObjectMeta{Name: "run", Namespace: testNamespace}, Spec: tc.stored(t)}
+			if tc.started != nil {
+				stored.Status.SourcePipeline = &v2.SourcePipeline{Pipeline: tc.started(t)}
+				stored.Status.Steps = []*v2.PipelineRunStepInfo{{Name: pipelinerunutils.ExecuteWorkflowStepName}}
+			}
 			objects := []client.Object{stored}
 			if tc.objects != nil {
 				objects = append(objects, tc.objects(t)...)

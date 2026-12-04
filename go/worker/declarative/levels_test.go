@@ -48,7 +48,9 @@ func TestEngineLevelsMatchPlanner(t *testing.T) {
 				want = append(want, tasks)
 			}
 
-			args, err := pipelinedecl.WorkflowArgs(w)
+			params, err := pipelinedecl.ResolveParams(w, nil)
+			require.NoError(t, err)
+			args, err := pipelinedecl.WorkflowArgs(w, params)
 			require.NoError(t, err)
 			res, _, err := runStar(t, tar, "/cases.star", "levels_of", args[0])
 			require.NoError(t, err)
