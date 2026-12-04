@@ -202,12 +202,13 @@ class TestGetCacheVersion(unittest.TestCase):
         )["get_cache_version"]
         return get_cache_version(cache_version, "my_task", "GET")
 
-    def _synced_cache_version(self, digest, tarball_url=TARBALL_URL):
+    def _synced_cache_version(self, digest, tarball_url=TARBALL_URL, image=IMAGE):
         return self._cache_version(
             environ={
                 "UF_FILE_SYNC_TARBALL_URL": tarball_url,
                 "UF_FILE_SYNC_DIGEST": digest,
-            }
+            },
+            image=image,
         )
 
     def test_default_without_file_sync_is_the_image_hash(self):
@@ -238,18 +239,13 @@ class TestGetCacheVersion(unittest.TestCase):
 
     def test_same_synced_files_on_another_image_differ(self):
         """Synced files are applied on top of an image, so the image still counts."""
-        environ = {
-            "UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL,
-            "UF_FILE_SYNC_DIGEST": "digest-1",
-        }
-
         self.assertNotEqual(
-            self._cache_version(environ, image="registry/my-workflow:1"),
-            self._cache_version(environ, image="registry/my-workflow:2"),
+            self._synced_cache_version("digest-1", image="registry/my-workflow:1"),
+            self._synced_cache_version("digest-1", image="registry/my-workflow:2"),
         )
 
     def test_image_and_synced_files_cannot_be_confused(self):
-        """Characters moved from the image name to the digest or url still differ."""
+        """Characters moved from the image to the digest or url change the version."""
         for name in ("UF_FILE_SYNC_DIGEST", "UF_FILE_SYNC_TARBALL_URL"):
             with self.subTest(identified_by=name):
                 url = {"UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL}
@@ -284,10 +280,16 @@ class TestGetCacheVersion(unittest.TestCase):
 
     def test_digest_without_a_tarball_is_ignored(self):
         """A run that syncs no files keeps the bare image's cache version."""
-        self.assertEqual(
-            self._cache_version({"UF_FILE_SYNC_DIGEST": "digest-1"}),
-            self._cache_version(),
+        no_tarball = (
+            {},
+            {"UF_FILE_SYNC_TARBALL_URL": ""},
+            {"UF_FILE_SYNC_TARBALL_URL": None},
         )
+        for tarball_url in no_tarball:
+            with self.subTest(tarball_url=tarball_url):
+                environ = {**tarball_url, "UF_FILE_SYNC_DIGEST": "digest-1"}
+
+                self.assertEqual(self._cache_version(environ), self._cache_version())
 
     def test_explicit_cache_version_ignores_file_sync(self):
         """A version the user set stays under the user's control."""
@@ -312,8 +314,10 @@ class TestGetPythonpath(unittest.TestCase):
     def _pythonpath(self, environ):
         globals_ = _base_globals()
         globals_["os"] = SimpleNamespace(environ=environ)
-        get_pythonpath = _load_commons_functions("get_pythonpath", globals_=globals_)
-        return get_pythonpath["get_pythonpath"]()
+        get_pythonpath = _load_commons_functions("get_pythonpath", globals_=globals_)[
+            "get_pythonpath"
+        ]
+        return get_pythonpath()
 
     def test_synced_run_loads_the_file_sync_hook(self):
         """A run with synced files puts sitecustomize.py on the path."""
@@ -323,8 +327,12 @@ class TestGetPythonpath(unittest.TestCase):
             self._pythonpath(environ), "/app:/app/michelangelo/uniflow/core"
         )
 
-    def test_null_tarball_url_counts_as_no_file_sync(self):
-        """A JSON null tarball url is a run without synced files."""
+    def test_run_without_a_tarball_url_keeps_the_default_path(self):
+        """A missing, empty or JSON null tarball url is a run without synced files."""
+        for environ in ({}, {"UF_FILE_SYNC_TARBALL_URL": ""}):
+            with self.subTest(environ=environ):
+                self.assertEqual(self._pythonpath(environ), "/app")
+
         self.assertEqual(self._pythonpath({"UF_FILE_SYNC_TARBALL_URL": None}), "/app")
 
 

@@ -220,12 +220,14 @@ class TestFileSync(unittest.TestCase):
     def test_content_digest_is_empty_when_the_upload_fails(self):
         """A tarball that never reached storage has no digest to report."""
         tarball = _tarball({"a.py": b"a"})
+        uploads = [None, OSError("down")]
         with (
             patch.object(FileSync, "create_diff_tarball_bytes", return_value=tarball),
-            patch.object(self.builder, "upload_tarball", side_effect=OSError("down")),
-            self.assertRaises(OSError),
+            patch.object(self.builder, "upload_tarball", side_effect=uploads),
         ):
             self.builder.create_and_upload_tarball()
+            with self.assertRaises(OSError):
+                self.builder.create_and_upload_tarball()
 
         self.assertEqual(self.builder.content_digest, "")
 
@@ -315,22 +317,32 @@ class TestTarballContentDigest(unittest.TestCase):
         Both members hash the same bytes in the same order. Only the boundary
         between path and content differs.
         """
-        long_path = _member("a0\x01b", b"c", mode=0o755)
-        long_content = _member("a", b"b0\x01c", mode=0o755)
+        # What the digest hashes between a regular file's path and its content:
+        # the member type and the executable flag. The members are executable
+        # because a tar member name cannot hold the other flag, a NUL byte.
+        between = (tarfile.REGTYPE + b"\x01").decode()
+        long_path = _member(f"a{between}b", b"c", mode=0o755)
+        long_content = _member("a", f"b{between}c".encode(), mode=0o755)
 
         self.assertNotEqual(
             tarball_content_digest(_tarball_of([long_path])),
             tarball_content_digest(_tarball_of([long_content])),
         )
 
-    def test_dot_prefixed_name_is_the_same_file(self):
+    def test_other_spelling_of_a_path_is_the_same_file(self):
         """Two spellings of a path that extract to one file count as one file."""
-        dotted_last = _tarball_of([_member("a.py", b"old"), _member("./a.py", b"new")])
-        only_new = _tarball({"a.py": b"new"})
+        only_new = _tarball({"pkg/a.py": b"new"})
 
-        self.assertEqual(
-            tarball_content_digest(dotted_last), tarball_content_digest(only_new)
-        )
+        for spelling in ("./pkg/a.py", "pkg//a.py"):
+            with self.subTest(spelling=spelling):
+                respelled_last = _tarball_of(
+                    [_member("pkg/a.py", b"old"), _member(spelling, b"new")]
+                )
+
+                self.assertEqual(
+                    tarball_content_digest(respelled_last),
+                    tarball_content_digest(only_new),
+                )
 
     def test_non_utf8_name_has_a_digest(self):
         """A file name that is not valid UTF-8 is hashed like any other."""

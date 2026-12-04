@@ -87,9 +87,9 @@ With `remote-run`, a task that has `cache_enabled=True` and no `cache_version` g
 
 A task that sets `cache_version` keeps that version, so change it yourself when your edits should produce a new result.
 
-`ma pipeline dev-run` does not use this default: each pipeline run has its own cache version, so it reuses results only when you resume from an earlier run, and resume does not check whether the synced files changed.
+`ma pipeline dev-run` does not use this default. Each pipeline run has its own cache version, so it reuses another run's results only when you resume from that run. Resume does not check whether the synced files changed.
 
-If a task cannot download the synced files, it logs `Development file sync failed` and runs the image's code. With caching on, that result is stored as if the files had been synced.
+If a task cannot download the synced files, it logs `Development file sync failed` and runs the image's code. Its result is still stored under the version for the synced files, so a later run of the same changes with caching on reuses a result your edits did not produce. If you see this message, fix the download, then set a new `cache_version` on the task or edit a synced file, so that the next run does not reuse that result.
 
 See [Uniflow caching and pipeline run resume](./cache-and-pipelinerun-resume-form.md#task-caching).
 

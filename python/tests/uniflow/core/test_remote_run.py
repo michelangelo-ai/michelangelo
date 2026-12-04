@@ -281,3 +281,22 @@ class TestFileSyncEnviron(unittest.TestCase):
         cmd = self._submitted_cmd(RemoteRunTemporal, subprocess_run, file_sync=False)
 
         self._assert_no_file_sync(_temporal_environ(cmd), upload_tarball)
+
+    @patch.dict(os.environ, _test_env)
+    def test_file_sync_compares_local_code_with_the_run_image(
+        self, create_tarball, upload_tarball, subprocess_run
+    ):
+        """Local changes are found by comparing with the image the run uses."""
+        create_tarball.return_value = _TARBALL
+
+        for remote_run_class in (RemoteRun, RemoteRunTemporal):
+            with (
+                self.subTest(remote_run_class=remote_run_class.__name__),
+                patch(
+                    "michelangelo.uniflow.core.remote_run.DefaultFileSync",
+                    wraps=DefaultFileSync,
+                ) as file_sync_class,
+            ):
+                self._submitted_cmd(remote_run_class, subprocess_run)
+
+                file_sync_class.assert_called_once_with(docker_image=_IMAGE)

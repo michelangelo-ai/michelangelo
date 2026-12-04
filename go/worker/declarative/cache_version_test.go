@@ -36,8 +36,7 @@ func lookedUpCacheVersion(t *testing.T, extra map[string]any) string {
 	for k, v := range extra {
 		environ[k] = v
 	}
-	task := map[string]any{"task_function": "core/ray", "depends_on": []any{}, "config": map[string]any{"entry_point": "t.py"}, "job_specs": nil, "retry": nil}
-	execStar(t, setup, environ, casesTar(t), "/ray_cases.star", "run_ray", spec(nil, map[string]any{"t": task}), map[string]any{})
+	execStar(t, setup, environ, casesTar(t), "/ray_cases.star", "run_ray", spec(nil, map[string]any{"t": task("core/ray")}), map[string]any{})
 
 	for _, term := range strings.Split(selector, ",") {
 		if version, ok := strings.CutPrefix(term, "michelangelo/uniflow-cache-version="); ok {
@@ -59,8 +58,9 @@ func TestFileSyncChangesRayCacheVersion(t *testing.T) {
 	unsynced := lookedUpCacheVersion(t, nil)
 	synced := lookedUpCacheVersion(t, fileSync("s3://bucket/sync-1.tar.gz", "digest-1"))
 
-	// blake2b-128 of "img:1": results cached before file sync counted must
-	// stay reachable.
+	// blake2b-128 of "img:1". Without file sync the version must stay the
+	// hash of the image alone, or results cached by an earlier release
+	// become unreachable.
 	assert.Equal(t, "d7c6b4c0b3602527eb1eed631295edc3", unsynced)
 	assert.NotEqual(t, unsynced, synced, "synced code reuses the image's results")
 	assert.Equal(t, synced, lookedUpCacheVersion(t, fileSync("s3://bucket/sync-2.tar.gz", "digest-1")),

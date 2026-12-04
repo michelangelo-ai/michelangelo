@@ -318,7 +318,7 @@ def _upload_file_sync_tarball(image: str) -> dict[str, str]:
 
     Returns:
         dict[str, str]: The tarball URL and the digest of its files, or an empty
-            dict when there are no local changes.
+            dict when there is no changed file to upload.
     """
     file_sync = DefaultFileSync(docker_image=image)
     tarball_url = file_sync.create_and_upload_tarball()

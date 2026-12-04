@@ -56,8 +56,9 @@ def tarball_content_digest(tarball: bytes) -> str:
     Returns:
         str: The hex digest.
     """
-    # Extraction lets a later member replace an earlier one that extracts to
-    # the same path, so only the last one counts.
+    # Extraction lets a later member replace an earlier one of the same path,
+    # so only the last one counts. normpath makes spellings such as "./a.py"
+    # and "pkg//a.py" equal to the plain path.
     member_digests = {}
     with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:*") as tar:
         # Members are read in archive order: seeking backwards in a compressed
@@ -354,7 +355,8 @@ class FileSync(ABC):
         5. Clean up temporary files
 
         Returns:
-            str: The remote storage URL if upload succeeded, empty string if no changes
+            str: The remote storage URL if upload succeeded, empty string if there
+                was no changed file to upload
 
         Raises:
             Exception: If tarball creation or upload fails
@@ -370,7 +372,7 @@ class FileSync(ABC):
                 f.write(tarball)
             log.info(f"Uploading tarball to {self.get_remote_file_path()}")
             self.upload_tarball(local_path, self.get_remote_file_path())
-        self.content_digest = tarball_content_digest(tarball)
+            self.content_digest = tarball_content_digest(tarball)
         return self.get_remote_file_path()
 
 

@@ -243,8 +243,9 @@ or distributed across Ray/Spark clusters depending on the config.
   executes and caches the result. Defaults to False.
 - `cache_version` - Optional version identifier for cached results. When None,
   a pipeline run uses its own name, and a remote-run uses a hash of the
-  task image name and tag and, with file sync, of the synced files. Use
-  this to maintain multiple cache versions for the same task.
+  task image name and tag, together with the synced files when file
+  sync is on. Use this to maintain multiple cache versions for the
+  same task.
 - `retry_attempts` - Number of times to retry failed executions. Defaults to 0
   (no retries).
 - `image_spec` - Optional container image specification. Allows specifying custom
