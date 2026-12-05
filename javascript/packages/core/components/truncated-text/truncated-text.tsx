@@ -75,11 +75,11 @@ export function TruncatedText({ children, overrides }: Props) {
     window.addEventListener('resize', handleResize);
 
     return () => window.removeEventListener('resize', handleResize);
-  }, [anchorRef]);
+  }, [children]);
 
   const anchorContent = (
-    <div className={css({ display: 'flex', maxWidth: '100%' })}>
-      <span className={css(ELLIPSIS_STYLES)} ref={anchorRef}>
+    <div className={css({ display: 'flex', maxWidth: '100%', minWidth: 0 })}>
+      <span className={css({ ...ELLIPSIS_STYLES, minWidth: 0, width: '100%' })} ref={anchorRef}>
         {children}
       </span>
     </div>
