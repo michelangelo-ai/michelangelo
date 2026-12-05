@@ -34,8 +34,11 @@ class TestBertLocalTar(unittest.TestCase):
             assert meta_file is not None
             meta = json.loads(meta_file.read().decode("utf-8"))
             main_file = meta["main_file"]
+            self.assertEqual("/python/examples/bert_cola/bert_cola.py", main_file)
             self.assertEqual("train_workflow", meta["main_function"])
             self.assertIn(main_file, names)
+            self.assertIn("/python/michelangelo/uniflow/plugins/ray/task.star", names)
+            self.assertIn("/python/michelangelo/uniflow/commons.star", names)
 
             for member in tar.getmembers():
                 if not member.isfile() or member.name == "meta.json":
@@ -86,8 +89,38 @@ class TestBertLocalTar(unittest.TestCase):
         src_args = [arg.arg for arg in src_fn.args.args]
         src_defaults = [ast.literal_eval(d) for d in src_fn.args.defaults]
 
+        self.assertEqual(["path", "name", "tokenizer_max_length"], src_args)
+        self.assertEqual(["nyu-mll/glue", "cola", 128], src_defaults)
         self.assertEqual(src_args, packed_args)
         self.assertEqual(src_defaults, packed_defaults)
+
+        ray_calls = {
+            node.func.args[0].value: {
+                kw.arg: kw.value.id
+                for kw in node.keywords
+                if isinstance(kw.value, ast.Name)
+            }
+            for node in ast.walk(packed_fn)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Call)
+            and isinstance(node.func.func, ast.Name)
+            and node.func.func.id == "__ray_task"
+            and node.func.args
+            and isinstance(node.func.args[0], ast.Constant)
+            and isinstance(node.func.args[0].value, str)
+        }
+        self.assertEqual(
+            {
+                "path": "path",
+                "name": "name",
+                "tokenizer_max_length": "tokenizer_max_length",
+            },
+            ray_calls["examples.bert_cola.data.load_data"],
+        )
+        self.assertEqual(
+            {"tokenizer_max_length": "tokenizer_max_length"},
+            ray_calls["examples.bert_cola.assembler.assembler"],
+        )
 
         pipelinerun = yaml.safe_load(PIPELINERUN_YAML.read_text(encoding="utf-8"))
         kw_args = pipelinerun["spec"]["input"]["kw_args"]
