@@ -1,5 +1,6 @@
 ---
 last_verified: 2026-10-14
+sidebar_position: 3
 ---
 
 # Network & Ingress Configuration
@@ -40,7 +41,7 @@ The Envoy proxy sits in front of the API server for browser clients. It runs Env
 
 ### CORS Configuration
 
-Add your UI origin to Envoy's allowed origins with the `envoy.corsOrigins` Helm value. It is a regular expression (Go/RE2 syntax) matched against the browser's `Origin` header, and it is required on every Ingress install because the UI and Envoy run on different origins:
+Add your UI origin to Envoy's allowed origins with the `envoy.corsOrigins` Helm value. It is a regular expression (Go/RE2 syntax) matched against the browser's `Origin` header, and it is required on every Ingress install where the UI and Envoy run on different hostnames (if you serve Envoy under a path on the UI's host instead, see [UI Authentication](ui-authentication.md#option-a-put-envoy-on-the-uis-own-origin-recommended)):
 
 ```yaml
 envoy:
@@ -78,7 +79,7 @@ Terminate TLS for Envoy at the Ingress (`envoy.ingress.tls`). The chart does not
 
 ## Ingress Setup
 
-The chart creates each Ingress from Helm values when you set `<component>.ingress.enabled: true`. Hostnames of the three Ingress resources must differ from each other.
+The chart creates each Ingress from Helm values when you set `<component>.ingress.enabled: true`. The API server Ingress needs its own hostname. Give the UI and Envoy Ingresses distinct hostnames too, unless you serve Envoy under a path on the UI's host (see [UI Authentication](ui-authentication.md#option-a-put-envoy-on-the-uis-own-origin-recommended)).
 
 ### API Server Ingress
 
@@ -157,7 +158,7 @@ After choosing hostnames, propagate them through Helm values:
 |----------|-------|
 | `ui.apiBaseUrl` | `https://envoy.your-domain.com` (or derived from `envoy.ingress.hosts[0]`) |
 | `envoy.corsOrigins` | Regex for your UI origin, e.g. `https://app\\.your-domain\\.com` |
-| `apiserver.ingress.hosts`, `ui.ingress.hosts`, `envoy.ingress.hosts` | One distinct hostname each |
+| `apiserver.ingress.hosts`, `ui.ingress.hosts`, `envoy.ingress.hosts` | One distinct hostname each (or `ui` and `envoy` on one host, with Envoy under a path; if that path is a regex such as `/api(/\|$)(.*)`, set `ui.apiBaseUrl` explicitly, e.g. `https://app.your-domain.com/api`, because the derived value copies `envoy.ingress.hosts[0].paths[0].path` as-is, trimming only a trailing slash) |
 
 The worker runs in the same release as the API server and reaches it through the in-cluster Service, so `worker.address` needs no change. Point it at the external address only if you run the worker elsewhere (and see `worker.useTLS` in [Authentication](authentication.md#service-authentication-internal)).
 
@@ -303,7 +304,7 @@ Use this checklist when deploying Michelangelo AI to a new environment:
 
 - [ ] Ingress controller installed and supports HTTP/2 (for gRPC)
 - [ ] API server Ingress created (`apiserver.ingress`, `mode: grpc`)
-- [ ] UI and Envoy Ingresses created on distinct hostnames (`ui.ingress`, `envoy.ingress`)
+- [ ] UI and Envoy reachable from the browser: either separate `ui.ingress`/`envoy.ingress` hostnames, or one shared host with Envoy under a path (see [UI Authentication](ui-authentication.md#option-a-put-envoy-on-the-uis-own-origin-recommended))
 - [ ] TLS certificates provisioned (cert-manager or manual)
 - [ ] `envoy.corsOrigins` updated to match the UI origin
 - [ ] `ui.apiBaseUrl` updated to the Envoy URL
@@ -316,5 +317,6 @@ Use this checklist when deploying Michelangelo AI to a new environment:
 
 - [Platform Setup — Environment Overrides](platform-setup.md#environment-overrides--domain-settings)
 - [Authentication](authentication.md)
+- [UI Authentication](ui-authentication.md) — fronting the UI and Envoy Ingresses with an auth proxy once `k8s-rbac` mode is on
 - [Register a Compute Cluster](register-a-compute-cluster-to-michelangelo-control-plane.md)
 - [Troubleshooting](../operations/troubleshooting.md)
