@@ -158,7 +158,7 @@ After choosing hostnames, propagate them through Helm values:
 |----------|-------|
 | `ui.apiBaseUrl` | `https://envoy.your-domain.com` (or derived from `envoy.ingress.hosts[0]`) |
 | `envoy.corsOrigins` | Regex for your UI origin, e.g. `https://app\\.your-domain\\.com` |
-| `apiserver.ingress.hosts`, `ui.ingress.hosts`, `envoy.ingress.hosts` | One distinct hostname each (or `ui` and `envoy` on one host, with Envoy under a path) |
+| `apiserver.ingress.hosts`, `ui.ingress.hosts`, `envoy.ingress.hosts` | One distinct hostname each (or `ui` and `envoy` on one host, with Envoy under a path; if that path is a regex such as `/api(/\|$)(.*)`, set `ui.apiBaseUrl` explicitly, e.g. `https://app.your-domain.com/api`, because the derived value copies `envoy.ingress.hosts[0].paths[0].path` as-is, trimming only a trailing slash) |
 
 The worker runs in the same release as the API server and reaches it through the in-cluster Service, so `worker.address` needs no change. Point it at the external address only if you run the worker elsewhere (and see `worker.useTLS` in [Authentication](authentication.md#service-authentication-internal)).
 
