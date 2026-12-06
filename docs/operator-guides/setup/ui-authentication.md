@@ -160,9 +160,20 @@ The chart refuses to render these combinations, rather than silently doing the w
 
 Internally: `ui.apiCredentials` is what makes the UI call `fetch()` with the matching `credentials` option — `javascript/packages/rpc/create-fetch-transport.ts` defaults to `'same-origin'` otherwise, so cookies are attached only when the request target is the same origin as the page. The chart renders the value into the UI's runtime `/config.json`, which the UI reads on startup; no application code change is needed.
 
+To verify, open the browser's developer tools on the UI. API requests to Envoy should carry the `Cookie` header, and responses should include `Access-Control-Allow-Credentials: true` and an `Access-Control-Allow-Origin` that matches the UI origin.
+
 ### Deploy oauth2-proxy
 
-Install the [oauth2-proxy Helm chart](https://github.com/oauth2-proxy/manifests) (or your own manifests) as its own release, registered against the same OIDC provider as `apiserver.auth.oidc`:
+Install the [oauth2-proxy Helm chart](https://github.com/oauth2-proxy/manifests) (or your own manifests) as its own release, registered against the same OIDC provider as `apiserver.auth.oidc`. The examples in this guide assume the release is named `oauth2-proxy`, which makes the chart name its Service `oauth2-proxy`; any other release name without `oauth2-proxy` in it produces `<release>-oauth2-proxy`. Under Option A, install it in the **same namespace as the Michelangelo release**: an Ingress can only route to a Service in its own namespace, and its `tls.secretName` is looked up there too, so the `michelangelo-app-oauth2` Ingress above has to live alongside both oauth2-proxy's Service and the `michelangelo-app-tls` Secret. (If you install it elsewhere, create that Ingress in oauth2-proxy's namespace and copy the TLS Secret there.)
+
+```bash
+helm repo add oauth2-proxy https://oauth2-proxy.github.io/manifests
+helm install oauth2-proxy oauth2-proxy/oauth2-proxy --namespace <michelangelo-namespace> -f oauth2-proxy-values.yaml
+```
+
+On the OIDC client, register `https://<host that serves /oauth2>/oauth2/callback` as an allowed redirect URI: `https://app.your-domain.com/oauth2/callback` under Option A, `https://auth.your-domain.com/oauth2/callback` under Option B. The values below don't set `redirect-url`, so oauth2-proxy builds the callback from the host the login request arrived on.
+
+`oauth2-proxy-values.yaml`:
 
 ```yaml
 config:
@@ -235,7 +246,7 @@ nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
 ## Security notes
 
 - **`cookie-domain` widens where the session cookie goes.** Under Option B, setting it to a parent domain (`.your-domain.com`) makes the browser send oauth2-proxy's session cookie to **every** host under that domain, so a compromised or user-content subdomain elsewhere on that parent domain receives a replayable session. It can also read Envoy's responses to credentialed requests if `corsOrigins` matches it. Prefer a dedicated parent domain used for nothing else. Under Option A the cookie stays host-only on the app host, so other subdomains never receive it.
-- **If the UI and Envoy aren't even subdomains of a shared parent domain** — genuinely different registrable domains, not just different hosts under one — `cookie-domain` can't help at all; cookies can't be scoped across domains. The only way the session cookie crosses in that case is `cookie-samesite: none` with `cookie-secure: true`, which drops the CSRF protection `SameSite=Lax` was providing. Before reaching for this, reconsider whether Option B is still the right call for your setup.
+- **If the UI and Envoy aren't even subdomains of a shared parent domain** — genuinely different registrable domains, not just different hosts under one — this guide's Option B flow does not work. A cookie belongs to the host that set it (or a parent domain of that host), so the session cookie oauth2-proxy sets during the UI login is never sent to Envoy's domain, and `cookie-domain` can't widen it across registrable domains. `cookie-samesite: none` with `cookie-secure: true` doesn't change that: `SameSite` only controls whether the browser attaches a cookie it already holds for a host to cross-site requests, not which hosts the cookie belongs to. Use [Option A](#option-a-put-envoy-on-the-uis-own-origin-recommended) instead.
 - **Escape literal dots in `corsOrigins`.** As `helm/michelangelo/values.yaml` already notes for the field generally, an unescaped `https://app.your-domain.com` also matches `https://app-your-domain.com` as a regex. This matters more once credentials are involved.
 - **The bearer token also crosses two internal hops in cleartext by default.** The Ingress-to-Envoy hop is plain HTTP (the chart's Envoy listener has no TLS), and so is the chart's own Envoy-to-apiserver hop. Setting `apiserver.tls.enabled: true` encrypts the second hop, but check what it actually buys you before relying on it for this: Envoy's config renders `trust_chain_verification: ACCEPT_UNTRUSTED` on that connection (`envoy-configmap.yaml`), which encrypts the traffic but does **not** authenticate the API server's certificate — it protects against passive sniffing on that hop, not an active on-path attacker presenting any certificate. Anyone who can observe either hop, or sit on the apiserver one, can still capture and replay the token. Terminating both hops with real, verified TLS (or routing them through a service mesh that already does) is out of scope for this guide, but don't treat `apiserver.tls.enabled: true` alone as closing this gap.
 
@@ -255,11 +266,12 @@ If you set `usernameClaim: sub` on the API server (see [Choosing a usernameClaim
 | Symptom | Likely cause |
 |---|---|
 | Browser redirect loop between the UI and the IdP | Under Option B, `cookie-domain` doesn't cover the UI's host, so oauth2-proxy never sees its own cookie on the next request |
-| Every API call fails, browser console shows a CORS error | Check the Network tab first: a `401`/`302` from the Ingress (auth failure, or the preflight problem under Option B) can look identical to a CORS error. If the response really is `200` with missing CORS headers: `envoy.corsAllowCredentials` isn't set, or `ui.apiCredentials` isn't `"include"` — both values in [Configure credential sharing](#configure-credential-sharing-option-b) must be set together |
+| Every API call fails, browser console shows a CORS error | Check the Network tab first. A `401`/`302` on the `OPTIONS` preflight is the Option B [preflight problem](#cors-preflight-an-unresolved-hard-problem-with-this-option). A `401`/`302` on the real request means the session cookie wasn't sent: `ui.apiCredentials` isn't `"include"`, or `cookie-domain` doesn't cover Envoy's host. A `2xx` the browser still blocks means the response lacks a matching `Access-Control-Allow-Origin` or `Access-Control-Allow-Credentials: true`: `envoy.corsOrigins` doesn't match the UI's exact origin (scheme, host, and port), or, if you tried the `enable-cors` workaround, the controller's `cors-*` values don't. See [Configure credential sharing](#configure-credential-sharing-option-b) |
 | `auth_request` returns 202 but the API call still gets `missing authorization header` | Either `auth-response-headers: "Authorization"` is missing from the protected Ingress, or oauth2-proxy is missing `set-authorization-header: "true"` — either way, no header made it onto the real request |
 | API call reaches Envoy with a token, apiserver rejects it with `token verification failed` | An `issuerUrl`/`audiences` mismatch (see [above](#keep-apiserverauthoidc-in-sync)), a stale `id_token` that a refresh didn't replace (see the token-lifetime note under [Deploy oauth2-proxy](#deploy-oauth2-proxy)), or `usernameClaim: email` with a token lacking `email_verified: true` (see [Choosing a usernameClaim](./authentication.md#choosing-a-usernameclaim-email-vs-sub)) |
 | Login fails outright with a CSRF-cookie error | `cookie-samesite: strict` blocks the CSRF cookie on the cross-site navigation back from the IdP — use `lax` |
 | Post-login redirect lands on the auth host's blank page instead of the app | Option B only: `whitelist-domain` is missing or doesn't cover the host in `rd=` |
+| The IdP rejects the login with a redirect URI mismatch error | oauth2-proxy's callback isn't registered on the OIDC client: register `https://<host that serves /oauth2>/oauth2/callback` (see [Deploy oauth2-proxy](#deploy-oauth2-proxy)) |
 
 ## What's Next
 
