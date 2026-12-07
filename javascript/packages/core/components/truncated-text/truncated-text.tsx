@@ -22,7 +22,7 @@ import type { Props } from './types';
  * - Responsive to window resize events
  *
  * @param props.children - Text content to display and potentially truncate
- * @param props.overrides - BaseUI overrides for the Tooltip component
+ * @param props.overrides - Tooltip overrides, plus optional Anchor styles for the clipping container
  *
  * @example
  * ```tsx
@@ -45,6 +45,15 @@ import type { Props } from './types';
  *   </TruncatedText>
  * </td>
  *
+ * // Title typography on the clipping container
+ * <TruncatedText
+ *   overrides={{
+ *     Anchor: { style: theme.typography.HeadingSmall }
+ *   }}
+ * >
+ *   Pipeline name
+ * </TruncatedText>
+ *
  * // With custom tooltip styling
  * <TruncatedText
  *   overrides={{
@@ -63,6 +72,7 @@ export function TruncatedText({ children, overrides }: Props) {
   const [css] = useStyletron();
   const [isOverflowing, setIsOverflowing] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const anchorStyle = overrides?.Anchor?.style;
 
   useEffect(() => {
     const handleResize = () => {
@@ -75,10 +85,17 @@ export function TruncatedText({ children, overrides }: Props) {
     window.addEventListener('resize', handleResize);
 
     return () => window.removeEventListener('resize', handleResize);
-  }, [children]);
+  }, [children, anchorStyle]);
 
   const anchorContent = (
-    <div className={css({ display: 'flex', maxWidth: '100%', minWidth: 0 })}>
+    <div
+      className={css({
+        display: 'flex',
+        maxWidth: '100%',
+        minWidth: 0,
+        ...overrides?.Anchor?.style,
+      })}
+    >
       <span className={css({ ...ELLIPSIS_STYLES, minWidth: 0, width: '100%' })} ref={anchorRef}>
         {children}
       </span>
