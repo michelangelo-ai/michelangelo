@@ -42,6 +42,9 @@ log = logging.getLogger(__name__)
 # Global flag to ensure file_sync_pre_run only executes once per process
 _file_sync_executed = False
 
+_LENGTH_PREFIX_SIZE = 8
+_CONTENT_READ_SIZE = 1024 * 1024
+
 
 def tarball_content_digest(tarball: bytes) -> str:
     """Return a SHA-256 hex digest of the files in a file sync tarball.
@@ -75,23 +78,32 @@ def tarball_content_digest(tarball: bytes) -> str:
 
 def _member_digest(tar: tarfile.TarFile, member: tarfile.TarInfo, path: str) -> bytes:
     """Return a SHA-256 digest of one tarball member that extracts to path."""
-    content = tar.extractfile(member).read() if member.isfile() else b""
     # Git tracks only the executable bit. The other permission bits follow the
     # local umask.
     executable_flag = b"\x01" if member.mode & 0o111 else b"\x00"
-    parts = (
+    metadata = (
         path.encode("utf-8", "surrogateescape"),
         member.type,
         member.linkname.encode("utf-8", "surrogateescape"),
         executable_flag,
-        content,
     )
     digest = hashlib.sha256()
-    for part in parts:
-        # Without the length prefix, bytes could move from the end of one part
-        # to the start of the next without changing the digest.
-        digest.update(len(part).to_bytes(8, "big"))
+    # Without the length prefixes, bytes could move from the end of one part
+    # to the start of the next without changing the digest.
+    for part in metadata:
+        digest.update(len(part).to_bytes(_LENGTH_PREFIX_SIZE, "big"))
         digest.update(part)
+
+    if not member.isfile():
+        digest.update((0).to_bytes(_LENGTH_PREFIX_SIZE, "big"))
+        return digest.digest()
+
+    digest.update(member.size.to_bytes(_LENGTH_PREFIX_SIZE, "big"))
+    content = tar.extractfile(member)
+    # A changed file can be much larger uncompressed than the tarball that
+    # holds it, so it is never read into memory whole.
+    while piece := content.read(_CONTENT_READ_SIZE):
+        digest.update(piece)
     return digest.digest()
 
 

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, mock_open, patch
 
+from michelangelo.uniflow.core import file_sync
 from michelangelo.uniflow.core.file_sync import (
     DefaultFileSync,
     FileSync,
@@ -46,6 +47,19 @@ def _tarball(files: dict[str, bytes], mtime: int = 0) -> bytes:
     return _tarball_of(
         [_member(name, content) for name, content in files.items()], mtime
     )
+
+
+class _RecordingReader:
+    """File reader that records how many bytes each read returns."""
+
+    def __init__(self, reader, read_lengths: list[int]):
+        self._reader = reader
+        self._read_lengths = read_lengths
+
+    def read(self, size: int = -1) -> bytes:
+        data = self._reader.read(size)
+        self._read_lengths.append(len(data))
+        return data
 
 
 def _git_reporting(repo: Path, changed_files: list[str]):
@@ -389,6 +403,43 @@ class TestTarballContentDigest(unittest.TestCase):
         """Permission bits that depend on the local umask do not change the digest."""
         self.assertEqual(self._digest_with_mode(0o644), self._digest_with_mode(0o664))
         self.assertEqual(self._digest_with_mode(0o700), self._digest_with_mode(0o755))
+
+    def test_digest_of_known_files_is_stable(self):
+        """The digest of a given set of files stays the same from release to release.
+
+        A new value here gives every task a new default cache version.
+        """
+        members = [
+            _member("pkg", type_=tarfile.DIRTYPE, mode=0o755),
+            _member("pkg/a.py", b"print('a')\n"),
+            _member("pkg/run.sh", b"#!/bin/sh\n", mode=0o755),
+            _member("pkg/cfg.py", type_=tarfile.SYMTYPE, linkname="a.py"),
+        ]
+
+        self.assertEqual(
+            tarball_content_digest(_tarball_of(members)),
+            "74cd935f0d98ca7868b0261018b779caa1b35164992d97cade0a52df249db733",
+        )
+
+    def test_file_content_is_read_in_bounded_pieces(self):
+        """A file is hashed piece by piece, so a large one is never in memory whole."""
+        content = b"0123456789"
+        tarball = _tarball({"big.bin": content})
+        read_lengths = []
+        extractfile = tarfile.TarFile.extractfile
+
+        def extractfile_recording_reads(tar, member):
+            return _RecordingReader(extractfile(tar, member), read_lengths)
+
+        with (
+            patch.object(file_sync, "_CONTENT_READ_SIZE", 4),
+            patch.object(tarfile.TarFile, "extractfile", extractfile_recording_reads),
+        ):
+            digest_from_pieces = tarball_content_digest(tarball)
+
+        self.assertLessEqual(max(read_lengths), 4)
+        self.assertEqual(sum(read_lengths), len(content))
+        self.assertEqual(digest_from_pieces, tarball_content_digest(tarball))
 
     def test_last_member_of_a_name_wins(self):
         """Of two members with one name, only the one extraction keeps is hashed."""

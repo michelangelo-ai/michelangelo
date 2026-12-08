@@ -79,17 +79,18 @@ ma pipeline dev-run --file-sync --file <path_to_pipeline.yaml>
 
 **File sync and task caching**
 
-With `remote-run`, a task that has `cache_enabled=True` and no `cache_version` gets a default cache version that covers both the image and the synced files:
+With `remote-run`, a task that has `cache_enabled=True` gets a default cache version when neither its `cache_version` nor the run's `CACHE_VERSION` environment variable (`--env CACHE_VERSION=...`) is set. The default covers both the image and the content of the synced files:
 
-* If you change any synced file, every such task runs again, whether or not it uses that file.
-* If you run the same changes again, the cached results are reused.
+* A run reuses a cached result only from a run with the same image and the same synced file content.
+* If any synced file differs, every such task runs again, whether or not it uses that file.
+* If you restore the files to an earlier state, the results from that state are reused.
 * A run that syncs files does not reuse results from a run of the same image that synced none.
 
-A task that sets `cache_version` keeps that version, so change it yourself when your edits should produce a new result.
+A task that sets `cache_version`, and every task in a run that sets `CACHE_VERSION`, keeps that version. Change it yourself when your edits should produce a new result.
 
 `ma pipeline dev-run` does not use this default. Each pipeline run has its own cache version, so it reuses another run's results only when you resume from that run. Resume does not check whether the synced files changed.
 
-If a task cannot download the synced files, it logs `Development file sync failed` and runs the image's code. Its result is still stored under the version for the synced files, so a later run of the same changes with caching on reuses a result your edits did not produce. If you see this message, fix the download, then set a new `cache_version` on the task or edit a synced file, so that the next run does not reuse that result.
+If a task cannot download the synced files, it logs `Development file sync failed` and runs the image's code. Its result is still stored as if the files had been synced, so a later run of the same changes with caching on reuses a result your edits did not produce. If you see this message, fix the download, then set a new `cache_version` on the task so that the next run does not reuse that result. Editing a synced file has the same effect only for a task that uses the default version.
 
 See [Uniflow caching and pipeline run resume](./cache-and-pipelinerun-resume-form.md#task-caching).
 
