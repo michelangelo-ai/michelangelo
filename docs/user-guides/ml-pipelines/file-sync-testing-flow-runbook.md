@@ -88,7 +88,7 @@ With `remote-run`, a task that has `cache_enabled=True` gets a default cache ver
 
 The image is identified by its name and tag, not by its content. After you rebuild an image under the same tag, use a new tag or set a new `cache_version`.
 
-A task that sets `cache_version` keeps that version, whatever the run passes. In a run that passes `CACHE_VERSION`, every task without its own `cache_version` uses the run's value. In both cases, change the version yourself when your edits should produce a new result.
+A task that sets `cache_version` keeps that version, whatever the run passes. In a run that passes `CACHE_VERSION`, a task without its own `cache_version` uses the run's value, unless the run also passes a per-task variable for that task. In both cases, change the version yourself when your edits should produce a new result.
 
 `ma pipeline dev-run` does not use this default. Each pipeline run has its own cache version, so it reuses another run's results only when you resume from that run. Resume does not check whether the synced files changed.
 
