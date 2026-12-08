@@ -49,10 +49,13 @@ In this configuration, the result of the task `feature_join` will be indexed wit
 * **Hash value of task input metadata** -- Users cannot specify this cache key. It is calculated by the serialized metadata of the task inputs. The task input metadata includes storage location, task data type, etc.
 * **User-defined cache_version** -- Users can specify this cache key with a string consisting of numbers, letters, `-` and `_`.
 
-If you leave `cache_version` unset, Uniflow picks one for you:
+If you leave `cache_version` unset, Uniflow picks one for you. A task uses the first of these that is set:
 
-* A pipeline run uses its own name, whether you start it with `ma pipeline run`, `ma pipeline dev-run` or a trigger. It reuses another run's results only through [resume](#pipeline-run-resume).
-* A workflow started with `remote-run` uses the `CACHE_VERSION` environment variable if you pass one (`--env CACHE_VERSION=...`). Otherwise it uses a hash of the task image name and tag. With [file sync](./file-sync-testing-flow-runbook.md), the hash also covers the content of the synced files, so a run reuses results only from runs that synced the same content.
+1. The `CACHE_VERSION_GET_<task name>` environment variable when it looks up a result, and `CACHE_VERSION_PUT_<task name>` when it stores one. [Resume](#pipeline-run-resume) sets the lookup variable to the name of the run it resumes from.
+2. The `CACHE_VERSION` environment variable. A pipeline run sets it to its own name, whether you start it with `ma pipeline run`, `ma pipeline dev-run` or a trigger, so it reuses another run's results only through resume. With `remote-run`, you can pass it yourself (`--env CACHE_VERSION=...`).
+3. A hash of the task image name and tag. Only a `remote-run` that sets none of these variables gets here. With [file sync](./file-sync-testing-flow-runbook.md), the hash also covers the content of the synced files, so a run reuses results only from runs that synced the same content.
+
+A `cache_version` that you set on the task takes precedence over all of these.
 
 The image is identified by its name and tag, not by its content. If you rebuild a tag such as `latest` with new code, a `remote-run` can still reuse results from the old build. To avoid this, give each build its own tag, or set a new `cache_version` each time you rebuild.
 

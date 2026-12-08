@@ -79,14 +79,16 @@ ma pipeline dev-run --file-sync --file <path_to_pipeline.yaml>
 
 **File sync and task caching**
 
-With `remote-run`, a task that has `cache_enabled=True` gets a default cache version when neither its `cache_version` nor the run's `CACHE_VERSION` environment variable (`--env CACHE_VERSION=...`) is set. The default covers both the image and the content of the synced files:
+With `remote-run`, a task that has `cache_enabled=True` gets a default cache version when nothing else sets one: the task has no `cache_version`, and the run passes no cache version variable (`--env CACHE_VERSION=...`, or one of the per-task variables in the [caching guide](./cache-and-pipelinerun-resume-form.md#task-caching)). The default covers the image name and tag and the content of the synced files:
 
-* A run reuses a cached result only from a run with the same image and the same synced file content.
-* If any synced file differs, every such task runs again, whether or not it uses that file.
-* If you restore the files to an earlier state, the results from that state are reused.
+* A run reuses a cached result only from a run with the same image name and tag and the same synced file content.
+* A change to any synced file gives every such task a new cache version, whether or not the task uses that file.
+* If you restore the files to an earlier state, tasks reuse the results cached for that state.
 * A run that syncs files does not reuse results from a run of the same image that synced none.
 
-A task that sets `cache_version`, and every task in a run that sets `CACHE_VERSION`, keeps that version. Change it yourself when your edits should produce a new result.
+The image is identified by its name and tag, not by its content. After you rebuild an image under the same tag, use a new tag or set a new `cache_version`.
+
+A task that sets `cache_version` keeps that version, whatever the run passes. In a run that passes `CACHE_VERSION`, every task without its own `cache_version` uses the run's value. In both cases, change the version yourself when your edits should produce a new result.
 
 `ma pipeline dev-run` does not use this default. Each pipeline run has its own cache version, so it reuses another run's results only when you resume from that run. Resume does not check whether the synced files changed.
 

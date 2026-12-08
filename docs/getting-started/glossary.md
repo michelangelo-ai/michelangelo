@@ -34,7 +34,7 @@ A one-off TriggerRun that replays a pipeline over a past time range. When both `
 A code-driven YAML workflow system for teams that want opinionated structure, version control, and software engineering best practices applied to their ML pipelines. An alternative to building pipelines entirely in Python with Uniflow.
 
 ### Caching
-Uniflow can cache a task's output, keyed on the task's inputs and a cache version, and return the cached result instead of recomputing when the task runs again with the same inputs. Caching is opt-in: pass `cache_enabled=True` to `@uniflow.task()`. When `cache_version` is not set, a pipeline run uses its own name. A `remote-run` uses the run's `CACHE_VERSION` environment variable or, when that is not set either, a hash of the task image's name and tag and of any synced files.
+Uniflow can cache a task's output, keyed on the task's inputs and a cache version, and return the cached result instead of recomputing when the task runs again with the same inputs. Caching is opt-in: pass `cache_enabled=True` to `@uniflow.task()`. When `cache_version` is not set, a pipeline run uses its own name, except that a resumed task looks up results under the name of the run it resumes from. A `remote-run` uses the run's `CACHE_VERSION` environment variable, or its per-task form, and when the run sets neither, a hash of the task image's name and tag and of any synced files.
 
 ### Cadence / Temporal
 The workflow orchestration engine that powers Uniflow's durable execution model. Workflows compile to Starlark and run in a Cadence/Temporal worker, providing retries, replay, and long-running execution out of the box. Cadence is the default in the Helm chart and the sandbox.
