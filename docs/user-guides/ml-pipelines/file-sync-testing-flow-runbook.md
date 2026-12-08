@@ -85,6 +85,7 @@ With `remote-run`, a task that has `cache_enabled=True` gets a default cache ver
 * A change to any synced file gives every such task a new cache version, whether or not the task uses that file.
 * If you restore the files to an earlier state, tasks reuse the results cached for that state.
 * A run that syncs files does not reuse results from a run of the same image that synced none.
+* If the client is older than the worker and sends no digest of the synced files, each upload gets its own cache version, so two uploads of the same files do not share results.
 
 The image is identified by its name and tag, not by its content. After you rebuild an image under the same tag, use a new tag or set a new `cache_version`.
 
