@@ -2,6 +2,11 @@ name: UI Release
 
 on:
   workflow_dispatch:
+  # Weekly rebuild of ui:main, ahead of the Monday 06:00 UTC CVE Scan. The image
+  # only rebuilds on UI changes otherwise, so Alpine fixes published since the
+  # last build would show up as findings. A scheduled run pushes ui:main only.
+  schedule:
+    - cron: '17 4 * * 1'
   push:
     branches: [ main ]
     tags: ['v*']
@@ -81,13 +86,14 @@ jobs:
           images: ${{ env.REGISTRY }}/michelangelo-ai/ui
           flavor: |
             latest=false
+          # The weekly scheduled run moves ui:main and nothing else: it doesn't
+          # re-point a commit's sha- tag or re-push a version tag.
           tags: |
-            type=schedule,pattern={{date 'YYYYMMDD-hhmmss' tz='UTC'}}
-            type=sha
+            type=sha,enable=${{ github.event_name != 'schedule' }}
             type=ref,event=branch
             type=ref,event=tag
             type=ref,prefix=pr-,event=pr
-            type=raw,value=v${{ needs.check-version-change.outputs.new-version }},enable=${{ github.ref == 'refs/heads/main' && needs.check-version-change.outputs.version-changed == 'true' }}
+            type=raw,value=v${{ needs.check-version-change.outputs.new-version }},enable=${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && needs.check-version-change.outputs.version-changed == 'true' }}
             type=raw,value=${{ steps.bare_version.outputs.version }},enable=${{ steps.bare_version.outputs.is_tag }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-rc') && !contains(github.ref, '-alpha') && !contains(github.ref, '-beta') }}
 
