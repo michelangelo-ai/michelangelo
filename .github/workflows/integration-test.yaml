@@ -248,34 +248,6 @@ jobs:
           path: integration-test/browser/playwright-report/
           retention-days: 7
 
-      # The next run's sync restarts the app services, so record the sandbox's
-      # state while it still shows the failure. Read-only, and names, states,
-      # ports and events only: this repo's Actions logs are public.
-      - name: Dump sandbox state on failure
-        if: failure()
-        working-directory: ${{ github.workspace }}
-        run: |
-          set +e
-          echo "::group::docker ps -a"
-          docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
-          echo "::endgroup::"
-          echo "::group::k3d cluster list"
-          k3d cluster list
-          echo "::endgroup::"
-          echo "::group::kubectl get nodes"
-          kubectl get nodes
-          echo "::endgroup::"
-          echo "::group::kubectl get pods -A"
-          kubectl get pods -A -o wide
-          echo "::endgroup::"
-          echo "::group::kubectl get svc -A"
-          kubectl get svc -A
-          echo "::endgroup::"
-          echo "::group::last 50 events"
-          kubectl get events -A --sort-by=.lastTimestamp | tail -n 50
-          echo "::endgroup::"
-          exit 0
-
       # Infrastructure is intentionally kept running between CI runs.
 
   # ---------------------------------------------------------------------------
