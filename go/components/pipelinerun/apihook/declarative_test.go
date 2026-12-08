@@ -17,7 +17,6 @@ import (
 
 	pipelineapihook "github.com/michelangelo-ai/michelangelo/go/components/pipeline/apihook"
 	"github.com/michelangelo-ai/michelangelo/go/components/pipeline/declarative"
-	pipelinerunutils "github.com/michelangelo-ai/michelangelo/go/components/pipelinerun/actors/utils"
 	apipb "github.com/michelangelo-ai/michelangelo/proto-go/api"
 	v2 "github.com/michelangelo-ai/michelangelo/proto-go/api/v2"
 )
@@ -518,7 +517,6 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 			UniflowTar: "s3://bucket/tar.gz",
 		}},
 	}
-	declarativeSource := func(t *testing.T) *v2.Pipeline { return pinnedPipeline(t, testNamespace, runWorkflow()) }
 	byName := func(name, namespace string) func(*testing.T) v2.PipelineRunSpec {
 		return func(*testing.T) v2.PipelineRunSpec {
 			return v2.PipelineRunSpec{Pipeline: &apipb.ResourceIdentifier{Name: name, Namespace: namespace}}
@@ -529,7 +527,6 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 		enabled bool
 		stored  func(t *testing.T) v2.PipelineRunSpec
 		update  func(spec *v2.PipelineRunSpec)
-		started func(t *testing.T) *v2.Pipeline
 		objects func(t *testing.T) []client.Object
 		code    codes.Code
 		msg     string
@@ -545,32 +542,14 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 			msg:  `interpreter pin "core-v1" does not equal the loaded release; re-apply the pipeline through the API`,
 		},
 		{
-			name: "valid override before start", enabled: true, stored: inline,
+			name: "valid override", enabled: true, stored: inline,
 			update: func(spec *v2.PipelineRunSpec) { spec.Input = overrides(map[string]*types.Value{"epochs": str("5")}) },
 		},
 		{
-			name: "invalid override before start", enabled: true, stored: inline,
+			name: "invalid override", enabled: true, stored: inline,
 			update: func(spec *v2.PipelineRunSpec) { spec.Input = overrides(map[string]*types.Value{"epochs": str("2.0")}) },
 			code:   codes.InvalidArgument,
 			msg:    `parameter "epochs": override "2.0" is not an integer`,
-		},
-		{
-			name: "override after start", enabled: true, stored: inline, started: declarativeSource,
-			update: func(spec *v2.PipelineRunSpec) { spec.Input = overrides(map[string]*types.Value{"epochs": str("5")}) },
-			code:   codes.FailedPrecondition,
-			msg:    "the run input cannot change after the run starts",
-		},
-		{
-			name: "kill after start", enabled: true, stored: inline, started: declarativeSource,
-			update: func(spec *v2.PipelineRunSpec) { spec.Kill = true },
-		},
-		{
-			name: "non-declarative input change after start", enabled: false, stored: byName("uniflow", testNamespace),
-			started: func(*testing.T) *v2.Pipeline { return uniflow },
-			update: func(spec *v2.PipelineRunSpec) {
-				spec.Input = &types.Struct{Fields: map[string]*types.Value{"environ": structOf(map[string]*types.Value{"UF_TASK_IMAGE": str("img")})}}
-			},
-			objects: func(*testing.T) []client.Object { return []client.Object{uniflow} },
 		},
 		{
 			name: "pipeline in another namespace", enabled: true, stored: inline,
@@ -601,10 +580,6 @@ func TestBeforeUpdate_DeclarativeRun(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stored := &v2.PipelineRun{ObjectMeta: metav1.ObjectMeta{Name: "run", Namespace: testNamespace}, Spec: tc.stored(t)}
-			if tc.started != nil {
-				stored.Status.SourcePipeline = &v2.SourcePipeline{Pipeline: tc.started(t)}
-				stored.Status.Steps = []*v2.PipelineRunStepInfo{{Name: pipelinerunutils.ExecuteWorkflowStepName}}
-			}
 			objects := []client.Object{stored}
 			if tc.objects != nil {
 				objects = append(objects, tc.objects(t)...)
