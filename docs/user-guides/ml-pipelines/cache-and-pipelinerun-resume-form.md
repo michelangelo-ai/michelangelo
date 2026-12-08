@@ -51,7 +51,7 @@ In this configuration, the result of the task `feature_join` will be indexed wit
 
 If you leave `cache_version` unset, Uniflow picks one for you. A task uses the first of these that is set:
 
-1. The `CACHE_VERSION_GET_<task name>` environment variable when it looks up a result, and `CACHE_VERSION_PUT_<task name>` when it stores one. [Resume](#pipeline-run-resume) sets the lookup variable of each task to the name of the earlier run that produced the task's result: the run you resume from or, if that run was itself resumed, the nearest run before it that ran the task.
+1. The `CACHE_VERSION_GET_<task name>` environment variable when it looks up a result, and `CACHE_VERSION_PUT_<task name>` when it stores one. For each task that has a result from an earlier run in the resume chain, [resume](#pipeline-run-resume) sets the lookup variable to the name of the nearest such run: the run you resume from or, if that run was itself resumed, a run before it. A task with no such result gets no lookup variable.
 2. The `CACHE_VERSION` environment variable. A pipeline run sets it to its own name, whether you start it with `ma pipeline run`, `ma pipeline dev-run` or a trigger, so it reuses another run's results only through resume. With `remote-run`, you can pass it yourself (`--env CACHE_VERSION=...`).
 3. A hash of the task image name and tag, for each operation (lookup or store) whose own variable and `CACHE_VERSION` are both unset. Only a `remote-run` gets here, because a pipeline run always sets `CACHE_VERSION`. With [file sync](./file-sync-testing-flow-runbook.md), the hash also covers the content of the synced files, so a run reuses results only from runs that synced the same content.
 
