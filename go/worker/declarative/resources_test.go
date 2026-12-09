@@ -29,7 +29,9 @@ func releaseArgs(t *testing.T, spec string) []any {
 	w := &v2pb.DeclarativeWorkflow{}
 	require.NoError(t, jsonpb.Unmarshal(strings.NewReader(spec), w))
 	require.NoError(t, pipelinedecl.ValidateAgainst(w, pipelinedecl.DefaultLimits(), parseRelease(t)))
-	args, err := pipelinedecl.WorkflowArgs(w)
+	params, err := pipelinedecl.ResolveParams(w, nil)
+	require.NoError(t, err)
+	args, err := pipelinedecl.WorkflowArgs(w, params)
 	require.NoError(t, err)
 	return args
 }

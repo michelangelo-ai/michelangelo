@@ -1,7 +1,6 @@
 package apihook
 
 import (
-	"sort"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -35,18 +34,8 @@ func checkDeclarativeRun(run *v2.PipelineRun, spec *v2.PipelineSpec, explicitRev
 	if err := declarative.ValidateAgainst(w, declarative.DefaultLimits(), rel); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
-	if err := declarative.CheckRunInput(run.Spec.Input); err != nil {
+	if _, err := declarative.ResolveParams(w, run.Spec.Input); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
-	}
-	names := make([]string, 0, len(w.Parameters))
-	for name := range w.Parameters {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		if w.Parameters[name].GetDefault() == nil {
-			return status.Errorf(codes.InvalidArgument, "parameter %s is required; parameter overrides are not supported yet", name)
-		}
 	}
 	return nil
 }

@@ -10,7 +10,7 @@ from typing import Optional
 
 from google.protobuf.json_format import ParseDict
 from google.protobuf.message import Message
-from grpc import Channel
+from grpc import Channel, RpcError
 
 import michelangelo.cli.mactl.crd as _crd_module
 from michelangelo.cli.mactl.crd import (
@@ -25,7 +25,9 @@ from michelangelo.cli.mactl.grpc_tools import (
     get_methods_from_service,
     get_service_name,
 )
+from michelangelo.cli.mactl.plugins.entity.pipeline.declarative import printable
 from michelangelo.cli.mactl.utils import get_user_name
+from michelangelo.gen.api.v2.pipeline_pb2 import PipelineManifest
 
 _LOG = getLogger(__name__)
 
@@ -139,6 +141,26 @@ def add_function_signature(crd: CRD) -> None:
                 },
                 {
                     "func_signature": Parameter(
+                        "params",
+                        Parameter.POSITIONAL_OR_KEYWORD,
+                        default=None,
+                    ),
+                    "args": ["--param"],
+                    "kwargs": {
+                        "dest": "params",
+                        "type": str,
+                        "action": "append",
+                        "default": None,
+                        "metavar": "NAME=VALUE",
+                        "help": (
+                            "Set a parameter of a declarative pipeline for this "
+                            "run. Repeatable. The apiserver converts VALUE by "
+                            "the declared parameter type."
+                        ),
+                    },
+                },
+                {
+                    "func_signature": Parameter(
                         "dry_run",
                         Parameter.POSITIONAL_OR_KEYWORD,
                         default=False,
@@ -206,6 +228,12 @@ def generate_run(crd: CRD, channel: Channel, parser: Optional[ArgumentParser] = 
         _notify_slack = bound_args.arguments.get("notify_slack")
         _notify_email = bound_args.arguments.get("notify_email")
         _notify_on = bound_args.arguments.get("notify_on")
+        try:
+            _parameter_map = parse_params(bound_args.arguments.get("params"))
+        except ValueError as err:
+            raise SystemExit(f"Error: {printable(str(err))}") from None
+        if _parameter_map:
+            _require_declarative(_self, channel, _namespace, _name)
 
         run_kwargs = {
             "namespace": _namespace,
@@ -214,6 +242,7 @@ def generate_run(crd: CRD, channel: Channel, parser: Optional[ArgumentParser] = 
             "notify_slack": _notify_slack,
             "notify_email": _notify_email,
             "notify_on": _notify_on,
+            "parameter_map": _parameter_map,
         }
 
         pipeline_run_dict = _self.func_crd_metadata_converter(
@@ -233,11 +262,16 @@ def generate_run(crd: CRD, channel: Channel, parser: Optional[ArgumentParser] = 
             request_serializer=input_class.SerializeToString,
             response_deserializer=output_class.FromString,
         )
-        response = stub_method(
-            request_input,
-            metadata=_crd_module.METADATA_STUB,
-            timeout=30,
-        )
+        try:
+            response = stub_method(
+                request_input,
+                metadata=_crd_module.METADATA_STUB,
+                timeout=30,
+            )
+        except RpcError as err:
+            raise SystemExit(
+                f"Error: {printable(f'{err.code().name}: {err.details()}')}"
+            ) from None
         _LOG.info("Stub method completed (%r): %r", type(response), response)
         print(response)
         return response
@@ -272,6 +306,7 @@ def convert_crd_metadata_pipeline_run(
     notify_slack = yaml_dict.get("notify_slack")
     notify_email = yaml_dict.get("notify_email")
     notify_on = yaml_dict.get("notify_on")
+    parameter_map = yaml_dict.get("parameter_map")
     run_name = generate_pipeline_run_name()
 
     _LOG.info(
@@ -289,6 +324,7 @@ def convert_crd_metadata_pipeline_run(
         notify_slack=notify_slack,
         notify_email=notify_email,
         notify_on=notify_on,
+        parameter_map=parameter_map,
     )
 
     return {"pipeline_run": pipeline_run}
@@ -302,6 +338,7 @@ def generate_pipeline_run_object(
     notify_slack: Optional[list[str]] = None,
     notify_email: Optional[list[str]] = None,
     notify_on: Optional[list[str]] = None,
+    parameter_map: Optional[dict[str, str]] = None,
 ) -> dict:
     """Generate PipelineRun object as dictionary.
 
@@ -314,6 +351,7 @@ def generate_pipeline_run_object(
         notify_slack: Slack destinations for notifications
         notify_email: Email addresses for notifications
         notify_on: Event types to notify on (defaults to all)
+        parameter_map: Parameter values of a declarative pipeline, as text
 
     Returns:
         dict: Configured pipeline run object as dictionary
@@ -346,6 +384,9 @@ def generate_pipeline_run_object(
             _LOG.info("Added resume spec to pipeline run: %r", resume_spec)
         else:
             _LOG.warning("Failed to parse resume_from: %r", resume_from)
+
+    if parameter_map:
+        pipeline_run_dict["spec"]["input"] = {"parameter_map": dict(parameter_map)}
 
     # Add notifications if --slack or --email provided
     notifications = _build_notifications(
@@ -432,6 +473,46 @@ def _build_notifications(
             }
         )
     return notifications
+
+
+def parse_params(values: Optional[list[str]]) -> dict[str, str]:
+    """Parse repeated ``--param NAME=VALUE`` flags.
+
+    The split is on the first ``=``. The value stays text, because the
+    apiserver converts it by the declared parameter type.
+    """
+    params: dict[str, str] = {}
+    for item in values or []:
+        name, sep, value = item.partition("=")
+        if not sep:
+            raise ValueError(f"--param {item!r} must be NAME=VALUE")
+        if not name:
+            raise ValueError(f"--param {item!r} has an empty name")
+        if name in params:
+            raise ValueError(f"--param {name!r} is set more than once")
+        params[name] = value
+    return params
+
+
+def _require_declarative(crd: CRD, channel: Channel, namespace: str, name: str):
+    """Exit unless the pipeline is declarative.
+
+    The apiserver cannot reject parameter_map on other pipelines, because
+    existing trigger runs set it. Thus mactl checks before it creates a run.
+    """
+    crd.generate_get(channel)
+    try:
+        response = crd._get(namespace=namespace, name=name)
+    except RpcError as err:
+        raise SystemExit(
+            f"Error: {printable(f'{err.code().name}: {err.details()}')}"
+        ) from None
+    # The response class comes from server reflection, so compare enum values.
+    if (
+        response.pipeline.spec.manifest.type
+        != PipelineManifest.PIPELINE_MANIFEST_TYPE_DECLARATIVE
+    ):
+        raise SystemExit("Error: --param works only for declarative pipelines")
 
 
 def parse_resume_from(resume_from: str, namespace: str) -> dict:
