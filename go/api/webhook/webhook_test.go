@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/uber-go/tally"
 	"go.uber.org/config"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
@@ -180,7 +179,6 @@ webhook:
 			func() config.Provider { return provider },
 			func() *runtime.Scheme { return runtime.NewScheme() },
 			func() *zap.Logger { return zaptest.NewLogger(t) },
-			func() tally.Scope { return tally.NoopScope },
 		),
 		Module,
 		fx.Invoke(func(webhookConversion *apiextv1.WebhookConversion) {
