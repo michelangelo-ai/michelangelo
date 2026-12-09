@@ -33,7 +33,7 @@ describe('Markdown component', () => {
     expect(container).toMatchInlineSnapshot(`
       <div>
         <code>
-          javascript const hello = 'world'; console.log(hello);
+          javascript const hello = 'world'; console.log(hello); 
         </code>
       </div>
     `);
@@ -71,5 +71,17 @@ describe('Markdown component', () => {
         </ul>
       </div>
     `);
+  });
+
+  it('should render text with unmatched backticks and asterisks without hanging', () => {
+    // On markdown-to-jsx <= 7.7.3 the inline code rule backtracked exponentially on this
+    // input: ~25 repetitions took seconds and 40 never finished.
+    const text = '`*a=b'.repeat(40);
+
+    const start = performance.now();
+    const { container } = render(<Markdown>{text}</Markdown>);
+
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(container).toHaveTextContent('a=b');
   });
 });
