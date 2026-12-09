@@ -22,6 +22,11 @@ const (
 	// serving certificate from in CertDir.
 	servingCertFile = "tls.crt"
 
+	// caCertFile is the CA certificate in CertDir. It is served as the
+	// CRD conversion caBundle, so the API server stops trusting the webhook
+	// once it expires.
+	caCertFile = "ca.crt"
+
 	// certExpiryInterval is how often each certificate is re-read. Certificates
 	// are renewed weeks before expiry and alerts fire on a scale of days, so
 	// a coarse interval is enough; it only has to pick up a rotated file
@@ -31,6 +36,7 @@ const (
 
 	// Label values for the cert label.
 	certLabelServing = "serving"
+	certLabelCA      = "ca"
 )
 
 // certEntry names one certificate file to monitor. The label becomes the value
@@ -46,6 +52,7 @@ type certEntry struct {
 func certEntries(certDir string) []certEntry {
 	return []certEntry{
 		{label: certLabelServing, path: filepath.Join(certDir, servingCertFile)},
+		{label: certLabelCA, path: filepath.Join(certDir, caCertFile)},
 	}
 }
 

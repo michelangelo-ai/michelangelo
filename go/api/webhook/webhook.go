@@ -74,7 +74,7 @@ func parseConfig(provider config.Provider) (*Configuration, error) {
 func getWebhookConversion(params Params) (*apiextv1.WebhookConversion, error) {
 	url := params.Config.URL + "/convert"
 	// read the ca.crt file from the cert dir
-	caCertPath := filepath.Join(params.Config.CertDir, "ca.crt")
+	caCertPath := filepath.Join(params.Config.CertDir, caCertFile)
 	caCert, err := os.ReadFile(caCertPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read CA certificate from %s: %w", caCertPath, err)

@@ -210,6 +210,7 @@ func TestCertEntries(t *testing.T) {
 
 	assert.Equal(t, []certEntry{
 		{label: "serving", path: "/certs/tls.crt"},
+		{label: "ca", path: "/certs/ca.crt"},
 	}, got)
 }
 
