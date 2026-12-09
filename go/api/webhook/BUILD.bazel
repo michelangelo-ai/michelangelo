@@ -9,9 +9,10 @@ go_library(
     importpath = "github.com/michelangelo-ai/michelangelo/go/api/webhook",
     visibility = ["//visibility:public"],
     deps = [
-        "@com_github_uber_go_tally//:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
         "@io_k8s_apiextensions_apiserver//pkg/apis/apiextensions/v1:go_default_library",
         "@io_k8s_apimachinery//pkg/runtime:go_default_library",
+        "@io_k8s_sigs_controller_runtime//pkg/metrics:go_default_library",
         "@io_k8s_sigs_controller_runtime//pkg/webhook:go_default_library",
         "@io_k8s_sigs_controller_runtime//pkg/webhook/conversion:go_default_library",
         "@org_uber_go_config//:go_default_library",
@@ -28,9 +29,10 @@ go_test(
     ],
     embed = [":go_default_library"],
     deps = [
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus/testutil:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
-        "@com_github_uber_go_tally//:go_default_library",
         "@io_k8s_apiextensions_apiserver//pkg/apis/apiextensions/v1:go_default_library",
         "@io_k8s_apimachinery//pkg/runtime:go_default_library",
         "@org_uber_go_config//:go_default_library",

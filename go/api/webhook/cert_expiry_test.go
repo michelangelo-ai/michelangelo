@@ -13,22 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/uber-go/tally"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
 )
-
-const testGaugeKey = "k8s_cert_days_until_expiry+cert_name=webhook_tls,cert_type=server"
-
-// recordingGauge records every Update call. tally's test scope registers a gauge at 0
-// on creation, so it cannot distinguish "never updated" from "updated to 0".
-type recordingGauge struct{ updates []float64 }
-
-func (g *recordingGauge) Update(v float64) { g.updates = append(g.updates, v) }
 
 // pemCertWithNotAfter returns a self-signed PEM certificate that expires at notAfter.
 func pemCertWithNotAfter(t *testing.T, notAfter time.Time) []byte {
@@ -46,90 +39,96 @@ func pemCertWithNotAfter(t *testing.T, notAfter time.Time) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
-func TestCertDaysUntilExpiry(t *testing.T) {
+func TestReportCertExpiry(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	notAfter := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		name string
-		path func(t *testing.T) string
-		want float64
+		name    string
+		entries func(t *testing.T) []certEntry
+		want    map[string]float64
 	}{
 		{
-			name: "30 days left",
-			path: func(t *testing.T) string {
+			name: "value is the cert NotAfter as a Unix timestamp",
+			entries: func(t *testing.T) []certEntry {
 				p := filepath.Join(t.TempDir(), "tls.crt")
-				require.NoError(t, os.WriteFile(p, pemCertWithNotAfter(t, now.Add(30*24*time.Hour)), 0o600))
-				return p
+				require.NoError(t, os.WriteFile(p, pemCertWithNotAfter(t, notAfter), 0o600))
+				return []certEntry{{label: "serving", path: p}}
 			},
-			want: 30,
+			want: map[string]float64{"serving": float64(notAfter.Unix())},
 		},
 		{
-			name: "36 hours left",
-			path: func(t *testing.T) string {
+			name: "expired cert reports a timestamp in the past",
+			entries: func(t *testing.T) []certEntry {
 				p := filepath.Join(t.TempDir(), "tls.crt")
-				require.NoError(t, os.WriteFile(p, pemCertWithNotAfter(t, now.Add(36*time.Hour)), 0o600))
-				return p
+				require.NoError(t, os.WriteFile(p, pemCertWithNotAfter(t, notAfter.Add(-3650*24*time.Hour)), 0o600))
+				return []certEntry{{label: "serving", path: p}}
 			},
-			want: 1.5,
+			want: map[string]float64{"serving": float64(notAfter.Add(-3650 * 24 * time.Hour).Unix())},
 		},
 		{
-			name: "expired one day ago is negative",
-			path: func(t *testing.T) string {
+			name: "leaf-first chain reports the leaf",
+			entries: func(t *testing.T) []certEntry {
 				p := filepath.Join(t.TempDir(), "tls.crt")
-				require.NoError(t, os.WriteFile(p, pemCertWithNotAfter(t, now.Add(-24*time.Hour)), 0o600))
-				return p
-			},
-			want: -1,
-		},
-		{
-			name: "leaf is the first cert in a chain",
-			path: func(t *testing.T) string {
-				p := filepath.Join(t.TempDir(), "tls.crt")
-				chain := append(pemCertWithNotAfter(t, now.Add(10*24*time.Hour)), pemCertWithNotAfter(t, now.Add(400*24*time.Hour))...)
+				chain := append(pemCertWithNotAfter(t, notAfter), pemCertWithNotAfter(t, notAfter.Add(365*24*time.Hour))...)
 				require.NoError(t, os.WriteFile(p, chain, 0o600))
-				return p
+				return []certEntry{{label: "serving", path: p}}
 			},
-			want: 10,
+			want: map[string]float64{"serving": float64(notAfter.Unix())},
+		},
+		{
+			name: "two certs get one series each",
+			entries: func(t *testing.T) []certEntry {
+				dir := t.TempDir()
+				a := filepath.Join(dir, "a.crt")
+				b := filepath.Join(dir, "b.crt")
+				require.NoError(t, os.WriteFile(a, pemCertWithNotAfter(t, notAfter), 0o600))
+				require.NoError(t, os.WriteFile(b, pemCertWithNotAfter(t, notAfter.Add(48*time.Hour)), 0o600))
+				return []certEntry{{label: "a", path: a}, {label: "b", path: b}}
+			},
+			want: map[string]float64{
+				"a": float64(notAfter.Unix()),
+				"b": float64(notAfter.Add(48 * time.Hour).Unix()),
+			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := certDaysUntilExpiry(tt.path(t), now)
-			require.NoError(t, err)
-			assert.InDelta(t, tt.want, got, 1e-9)
+			m := newCertExpiryMetrics(prometheus.NewRegistry())
+
+			reportCertExpiry(tt.entries(t), m, zaptest.NewLogger(t))
+
+			assert.Equal(t, len(tt.want), testutil.CollectAndCount(m.expiry))
+			for label, want := range tt.want {
+				assert.Equal(t, want, testutil.ToFloat64(m.expiry.WithLabelValues(label)), label)
+				assert.Zero(t, testutil.ToFloat64(m.readErrors.WithLabelValues(label)), label)
+			}
 		})
 	}
 }
 
-func TestEmitCertExpiry(t *testing.T) {
+func TestReportCertExpiry_readError(t *testing.T) {
 	t.Parallel()
-
-	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name string
 		path func(t *testing.T) string
-		want []float64
 	}{
 		{
-			name: "valid cert emits days until expiry",
+			name: "missing file",
+			path: func(t *testing.T) string { return filepath.Join(t.TempDir(), "tls.crt") },
+		},
+		{
+			name: "empty file",
 			path: func(t *testing.T) string {
 				p := filepath.Join(t.TempDir(), "tls.crt")
-				require.NoError(t, os.WriteFile(p, pemCertWithNotAfter(t, now.Add(14*24*time.Hour)), 0o600))
+				require.NoError(t, os.WriteFile(p, nil, 0o600))
 				return p
 			},
-			want: []float64{14},
 		},
 		{
-			name: "missing file emits nothing",
-			path: func(t *testing.T) string {
-				return filepath.Join(t.TempDir(), "tls.crt")
-			},
-		},
-		{
-			name: "non-PEM file emits nothing",
+			name: "non-PEM file",
 			path: func(t *testing.T) string {
 				p := filepath.Join(t.TempDir(), "tls.crt")
 				require.NoError(t, os.WriteFile(p, []byte("not a certificate"), 0o600))
@@ -137,7 +136,7 @@ func TestEmitCertExpiry(t *testing.T) {
 			},
 		},
 		{
-			name: "PEM block with corrupt DER emits nothing",
+			name: "PEM block with corrupt DER",
 			path: func(t *testing.T) string {
 				p := filepath.Join(t.TempDir(), "tls.crt")
 				bad := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("garbage")})
@@ -145,85 +144,95 @@ func TestEmitCertExpiry(t *testing.T) {
 				return p
 			},
 		},
-		{
-			name: "empty file emits nothing",
-			path: func(t *testing.T) string {
-				p := filepath.Join(t.TempDir(), "tls.crt")
-				require.NoError(t, os.WriteFile(p, nil, 0o600))
-				return p
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gauge := &recordingGauge{}
+			m := newCertExpiryMetrics(prometheus.NewRegistry())
 
 			assert.NotPanics(t, func() {
-				emitCertExpiry(tt.path(t), gauge, zaptest.NewLogger(t), now)
+				reportCertExpiry([]certEntry{{label: "serving", path: tt.path(t)}}, m, zaptest.NewLogger(t))
 			})
-			assert.Equal(t, tt.want, gauge.updates)
+
+			assert.Zero(t, testutil.CollectAndCount(m.expiry), "no expiry series is created from an unreadable file")
+			assert.Equal(t, 1.0, testutil.ToFloat64(m.readErrors.WithLabelValues("serving")))
 		})
 	}
 }
 
-func TestEmitCertExpiry_ReReadsFileOnEachCall(t *testing.T) {
+func TestReportCertExpiry_readErrorKeepsLastValueAndOtherCerts(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	path := filepath.Join(t.TempDir(), "tls.crt")
-	gauge := &recordingGauge{}
+	notAfter := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken.crt")
+	healthy := filepath.Join(dir, "healthy.crt")
+	require.NoError(t, os.WriteFile(broken, pemCertWithNotAfter(t, notAfter), 0o600))
+	require.NoError(t, os.WriteFile(healthy, pemCertWithNotAfter(t, notAfter.Add(24*time.Hour)), 0o600))
+	entries := []certEntry{{label: "broken", path: broken}, {label: "healthy", path: healthy}}
+	m := newCertExpiryMetrics(prometheus.NewRegistry())
 	logger := zaptest.NewLogger(t)
 
-	require.NoError(t, os.WriteFile(path, pemCertWithNotAfter(t, now.Add(5*24*time.Hour)), 0o600))
-	emitCertExpiry(path, gauge, logger, now)
+	reportCertExpiry(entries, m, logger)
+	require.NoError(t, os.WriteFile(broken, []byte("truncated"), 0o600))
+	reportCertExpiry(entries, m, logger)
 
-	// Simulate a hot reload that swaps in a renewed certificate.
-	require.NoError(t, os.WriteFile(path, pemCertWithNotAfter(t, now.Add(730*24*time.Hour)), 0o600))
-	emitCertExpiry(path, gauge, logger, now)
-
-	assert.Equal(t, []float64{5, 730}, gauge.updates)
+	assert.Equal(t, float64(notAfter.Unix()), testutil.ToFloat64(m.expiry.WithLabelValues("broken")), "last known NotAfter is kept")
+	assert.Equal(t, 1.0, testutil.ToFloat64(m.readErrors.WithLabelValues("broken")))
+	assert.Equal(t, float64(notAfter.Add(24*time.Hour).Unix()), testutil.ToFloat64(m.expiry.WithLabelValues("healthy")))
+	assert.Zero(t, testutil.ToFloat64(m.readErrors.WithLabelValues("healthy")))
 }
 
-func TestStartCertExpiryReporter_EmitsTaggedGauge(t *testing.T) {
+func TestReportCertExpiry_reReadsRotatedCert(t *testing.T) {
 	t.Parallel()
 
+	notAfter := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	renewed := notAfter.Add(90 * 24 * time.Hour)
+	path := filepath.Join(t.TempDir(), "tls.crt")
+	entries := []certEntry{{label: "serving", path: path}}
+	m := newCertExpiryMetrics(prometheus.NewRegistry())
+	logger := zaptest.NewLogger(t)
+
+	require.NoError(t, os.WriteFile(path, pemCertWithNotAfter(t, notAfter), 0o600))
+	reportCertExpiry(entries, m, logger)
+	require.Equal(t, float64(notAfter.Unix()), testutil.ToFloat64(m.expiry.WithLabelValues("serving")))
+
+	// A hot reload swaps in a renewed certificate.
+	require.NoError(t, os.WriteFile(path, pemCertWithNotAfter(t, renewed), 0o600))
+	reportCertExpiry(entries, m, logger)
+
+	assert.Equal(t, float64(renewed.Unix()), testutil.ToFloat64(m.expiry.WithLabelValues("serving")))
+}
+
+func TestCertEntries(t *testing.T) {
+	t.Parallel()
+
+	got := certEntries("/certs")
+
+	assert.Equal(t, []certEntry{
+		{label: "serving", path: "/certs/tls.crt"},
+	}, got)
+}
+
+func TestStartCertExpiryReporter_exportsOnDefaultRegistry(t *testing.T) {
+	t.Parallel()
+
+	notAfter := time.Now().Add(20 * 24 * time.Hour).Truncate(time.Second)
 	certDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(certDir, "tls.crt"), pemCertWithNotAfter(t, time.Now().Add(20*24*time.Hour+time.Hour)), 0o600))
-	scope := tally.NewTestScope("", nil)
+	require.NoError(t, os.WriteFile(filepath.Join(certDir, "tls.crt"), pemCertWithNotAfter(t, notAfter), 0o600))
 
 	app := fxtest.New(
 		t,
 		fx.Provide(
 			func() *Configuration { return &Configuration{CertDir: certDir} },
 			func() *zap.Logger { return zaptest.NewLogger(t) },
-			func() tally.Scope { return scope },
 		),
 		fx.Invoke(StartCertExpiryReporter),
 	)
 	app.RequireStart()
 	defer app.RequireStop()
 
+	m := defaultCertExpiryMetrics()
 	require.Eventually(t, func() bool {
-		g, ok := scope.Snapshot().Gauges()[testGaugeKey]
-		return ok && g.Value() > 20
+		return testutil.ToFloat64(m.expiry.WithLabelValues("serving")) == float64(notAfter.Unix())
 	}, 5*time.Second, 10*time.Millisecond)
-	assert.Equal(t,
-		map[string]string{"cert_type": "server", "cert_name": "webhook_tls"},
-		scope.Snapshot().Gauges()[testGaugeKey].Tags(),
-	)
-}
-
-func TestStartCertExpiryReporter_WithoutScopeStarts(t *testing.T) {
-	t.Parallel()
-
-	app := fxtest.New(
-		t,
-		fx.Provide(
-			func() *Configuration { return &Configuration{CertDir: t.TempDir()} },
-			func() *zap.Logger { return zaptest.NewLogger(t) },
-		),
-		fx.Invoke(StartCertExpiryReporter),
-	)
-	app.RequireStart()
-	app.RequireStop()
 }
