@@ -203,3 +203,83 @@ func readCRDFromFile(path string) (*apiextv1.CustomResourceDefinition, error) {
 
 	return &crd, nil
 }
+
+func TestCompareCRDSchemas_typeChangeReasons(t *testing.T) {
+	tests := []struct {
+		name        string
+		oldSchema   apiextv1.JSONSchemaProps
+		newSchema   apiextv1.JSONSchemaProps
+		wantReasons []string
+	}{
+		{
+			name: "top-level property",
+			oldSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"name": {Type: "string"},
+			}},
+			newSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"name": {Type: "integer"},
+			}},
+			wantReasons: []string{`type changed at ".name": string → integer`},
+		},
+		{
+			name: "nested property",
+			oldSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+					"name": {Type: "string"},
+				}},
+			}},
+			newSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+					"name": {Type: "integer"},
+				}},
+			}},
+			wantReasons: []string{`type changed at ".spec.name": string → integer`},
+		},
+		{
+			name: "array items",
+			oldSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"tags": {Type: "array", Items: &apiextv1.JSONSchemaPropsOrArray{
+					Schema: &apiextv1.JSONSchemaProps{Type: "string"},
+				}},
+			}},
+			newSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"tags": {Type: "array", Items: &apiextv1.JSONSchemaPropsOrArray{
+					Schema: &apiextv1.JSONSchemaProps{Type: "integer"},
+				}},
+			}},
+			wantReasons: []string{`type changed at ".tags[*]": string → integer`},
+		},
+		{
+			name: "anyOf alternative",
+			oldSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"value": {AnyOf: []apiextv1.JSONSchemaProps{{Type: "string"}, {Type: "integer"}}},
+			}},
+			newSchema: apiextv1.JSONSchemaProps{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+				"value": {AnyOf: []apiextv1.JSONSchemaProps{{Type: "boolean"}, {Type: "integer"}}},
+			}},
+			wantReasons: []string{`type changed at ".value.anyOf[0]": string → boolean`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			oldCRD := &apiextv1.CustomResourceDefinition{Spec: apiextv1.CustomResourceDefinitionSpec{
+				Versions: []apiextv1.CustomResourceDefinitionVersion{{
+					Name:   "v1",
+					Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &tt.oldSchema},
+				}},
+			}}
+			newCRD := &apiextv1.CustomResourceDefinition{Spec: apiextv1.CustomResourceDefinitionSpec{
+				Versions: []apiextv1.CustomResourceDefinitionVersion{{
+					Name:   "v1",
+					Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &tt.newSchema},
+				}},
+			}}
+
+			got, err := CompareCRDSchemas(oldCRD, newCRD)
+
+			assertion.NoError(t, err)
+			assertion.False(t, got.Compatible)
+			assertion.Equal(t, []VersionIncompatibility{{Version: "v1", Reasons: tt.wantReasons}}, got.IncompatibilityDetails)
+		})
+	}
+}
