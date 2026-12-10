@@ -106,8 +106,9 @@ func TestConditionalUpsert(t *testing.T) {
 		assert.NotNil(t, crd)
 		assert.NoError(t, err)
 		apiExtClientStub := apiExtFake.NewSimpleClientset(crd)
+		core, logs := observer.New(zap.ErrorLevel)
 		crdGateway := gateway{
-			logger:        zap.NewExample(),
+			logger:        zap.New(core),
 			apiExtClient:  apiExtClientStub,
 			dynamicClient: fakeClientWithResource,
 		}
@@ -116,6 +117,7 @@ func TestConditionalUpsert(t *testing.T) {
 		ctx := context.Background()
 		err = crdGateway.ConditionalUpsert(ctx, crd, false)
 		assert.NoError(t, err)
+		assert.Empty(t, logs.All(), "no incompatibility log when the schema is unchanged")
 	})
 
 	t.Run("test upsert existing CRD with compatible change", func(t *testing.T) {
@@ -384,67 +386,135 @@ func TestNewCRDGateway(t *testing.T) {
 	assert.NotNil(t, crdGateway)
 }
 
-func TestConditionalUpsert_incompatibleLogsBothSchemas(t *testing.T) {
-	pipelineRunCRD := func(specProps map[string]apiextv1.JSONSchemaProps) *apiextv1.CustomResourceDefinition {
-		return &apiextv1.CustomResourceDefinition{
-			ObjectMeta: metav1.ObjectMeta{Name: "pipelineruns.michelangelo.uber.com"},
-			Spec: apiextv1.CustomResourceDefinitionSpec{
-				Group: "michelangelo.uber.com",
-				Names: apiextv1.CustomResourceDefinitionNames{Plural: "pipelineruns", Kind: "PipelineRun", ListKind: "PipelineRunList"},
-				Versions: []apiextv1.CustomResourceDefinitionVersion{{
-					Name:    "v2",
-					Served:  true,
-					Storage: true,
-					Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
-						Type: "object",
-						Properties: map[string]apiextv1.JSONSchemaProps{
-							"spec": {Type: "object", Properties: specProps},
-						},
-					}},
-				}},
-			},
-		}
-	}
-	existingRun := &unstructured.Unstructured{Object: map[string]interface{}{
-		"apiVersion": "michelangelo.uber.com/v2",
-		"kind":       "PipelineRun",
-		"metadata":   map[string]interface{}{"name": "run-1", "namespace": "ns"},
-	}}
-	listKinds := map[schema.GroupVersionResource]string{
-		{Group: "michelangelo.uber.com", Version: "v2", Resource: "pipelineruns"}: "PipelineRunList",
-	}
-
+func TestConditionalUpsert_removedFieldWithInstances(t *testing.T) {
 	tests := []struct {
-		name         string
-		serverCRD    *apiextv1.CustomResourceDefinition
-		newCRD       *apiextv1.CustomResourceDefinition
-		wantPath     string
-		wantOldField string
+		name          string
+		serverCRD     *apiextv1.CustomResourceDefinition
+		newCRD        *apiextv1.CustomResourceDefinition
+		dynamicClient func() *fake.FakeDynamicClient
+		wantErrPath   string
+		wantLogCount  int
+		wantReasons   []interface{}
+		wantOldHas    string
+		wantNewLacks  string
 	}{
 		{
-			name: "field on server is missing from this binary's CRD",
-			serverCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
-				"pipeline":   {Type: "object"},
-				"parent_run": {Type: "object"},
-			}),
-			newCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
-				"pipeline": {Type: "object"},
-			}),
-			wantPath:     "deleted field .spec.parent_run",
-			wantOldField: `"parent_run":{"type":"object"}`,
+			name: "top-level spec field removed",
+			serverCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "widgets.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "widgets", Kind: "Widget", ListKind: "WidgetList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"name":   {Type: "string"},
+									"parent": {Type: "string"},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			newCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "widgets.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "widgets", Kind: "Widget", ListKind: "WidgetList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"name": {Type: "string"},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			dynamicClient: func() *fake.FakeDynamicClient {
+				return fake.NewSimpleDynamicClientWithCustomListKinds(scheme.Scheme,
+					map[schema.GroupVersionResource]string{
+						{Group: "example.com", Version: "v1", Resource: "widgets"}: "WidgetList",
+					},
+					&unstructured.Unstructured{Object: map[string]interface{}{
+						"apiVersion": "example.com/v1",
+						"kind":       "Widget",
+						"metadata":   map[string]interface{}{"name": "w-1", "namespace": "ns"},
+					}})
+			},
+			wantErrPath:  "deleted field .spec.parent",
+			wantLogCount: 1,
+			wantReasons:  []interface{}{"deleted field .spec.parent"},
+			wantOldHas:   `"parent":{"type":"string"}`,
+			wantNewLacks: `"parent"`,
 		},
 		{
-			name: "several fields on server are missing from this binary's CRD",
-			serverCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
-				"pipeline":    {Type: "object"},
-				"parent_run":  {Type: "object"},
-				"resume_from": {Type: "string"},
-			}),
-			newCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
-				"pipeline": {Type: "object"},
-			}),
-			wantPath:     "deleted field .spec.resume_from",
-			wantOldField: `"resume_from":{"type":"string"}`,
+			name: "nested field removed",
+			serverCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "gadgets.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "gadgets", Kind: "Gadget", ListKind: "GadgetList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"status": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"phase": {Type: "string"},
+									"owner": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+										"id":    {Type: "string"},
+										"group": {Type: "string"},
+									}},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			newCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "gadgets.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "gadgets", Kind: "Gadget", ListKind: "GadgetList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"status": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"phase": {Type: "string"},
+									"owner": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+										"id": {Type: "string"},
+									}},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			dynamicClient: func() *fake.FakeDynamicClient {
+				return fake.NewSimpleDynamicClientWithCustomListKinds(scheme.Scheme,
+					map[schema.GroupVersionResource]string{
+						{Group: "example.com", Version: "v1", Resource: "gadgets"}: "GadgetList",
+					},
+					&unstructured.Unstructured{Object: map[string]interface{}{
+						"apiVersion": "example.com/v1",
+						"kind":       "Gadget",
+						"metadata":   map[string]interface{}{"name": "g-1", "namespace": "ns"},
+					}})
+			},
+			wantErrPath:  "deleted field .status.owner.group",
+			wantLogCount: 1,
+			wantReasons:  []interface{}{"deleted field .status.owner.group"},
+			wantOldHas:   `"group":{"type":"string"}`,
+			wantNewLacks: `"group"`,
 		},
 	}
 	for _, tt := range tests {
@@ -453,25 +523,24 @@ func TestConditionalUpsert_incompatibleLogsBothSchemas(t *testing.T) {
 			crdGateway := gateway{
 				logger:        zap.New(core),
 				apiExtClient:  apiExtFake.NewSimpleClientset(tt.serverCRD),
-				dynamicClient: fake.NewSimpleDynamicClientWithCustomListKinds(scheme.Scheme, listKinds, existingRun),
+				dynamicClient: tt.dynamicClient(),
 			}
 
 			err := crdGateway.ConditionalUpsert(context.Background(), tt.newCRD, false)
 
-			assert.ErrorContains(t, err, tt.wantPath)
-			entries := logs.FilterMessage("incompatible CRD schema diff").All()
-			if !assert.Len(t, entries, 1) {
-				return
+			assert.ErrorContains(t, err, tt.wantErrPath)
+			entries := logs.All()
+			assert.Len(t, entries, tt.wantLogCount)
+			for _, entry := range entries {
+				fields := entry.ContextMap()
+				assert.Equal(t, "incompatible CRD schema diff", entry.Message)
+				assert.Equal(t, zap.ErrorLevel, entry.Level)
+				assert.Equal(t, tt.serverCRD.Name, fields["name"])
+				assert.Equal(t, "v1", fields["version"])
+				assert.Equal(t, tt.wantReasons, fields["reasons"])
+				assert.Contains(t, fields["old_schema"], tt.wantOldHas)
+				assert.NotContains(t, fields["new_schema"], tt.wantNewLacks)
 			}
-			entry := entries[0]
-			assert.Equal(t, zap.ErrorLevel, entry.Level)
-			fields := entry.ContextMap()
-			assert.Equal(t, "pipelineruns.michelangelo.uber.com", fields["name"])
-			assert.Equal(t, "v2", fields["version"])
-			assert.Contains(t, fields["reasons"], tt.wantPath)
-			assert.Contains(t, fields["old_schema"], tt.wantOldField)
-			assert.NotContains(t, fields["new_schema"], tt.wantOldField)
-			assert.Contains(t, fields["new_schema"], `"pipeline":{"type":"object"}`)
 		})
 	}
 }
