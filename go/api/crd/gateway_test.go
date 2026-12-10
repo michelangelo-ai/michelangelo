@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apiExtFake "k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset/fake"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -381,4 +382,96 @@ func TestNewCRDGateway(t *testing.T) {
 		K8sConfig: k8sConfig,
 	})
 	assert.NotNil(t, crdGateway)
+}
+
+func TestConditionalUpsert_incompatibleLogsBothSchemas(t *testing.T) {
+	pipelineRunCRD := func(specProps map[string]apiextv1.JSONSchemaProps) *apiextv1.CustomResourceDefinition {
+		return &apiextv1.CustomResourceDefinition{
+			ObjectMeta: metav1.ObjectMeta{Name: "pipelineruns.michelangelo.uber.com"},
+			Spec: apiextv1.CustomResourceDefinitionSpec{
+				Group: "michelangelo.uber.com",
+				Names: apiextv1.CustomResourceDefinitionNames{Plural: "pipelineruns", Kind: "PipelineRun", ListKind: "PipelineRunList"},
+				Versions: []apiextv1.CustomResourceDefinitionVersion{{
+					Name:    "v2",
+					Served:  true,
+					Storage: true,
+					Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+						Type: "object",
+						Properties: map[string]apiextv1.JSONSchemaProps{
+							"spec": {Type: "object", Properties: specProps},
+						},
+					}},
+				}},
+			},
+		}
+	}
+	existingRun := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "michelangelo.uber.com/v2",
+		"kind":       "PipelineRun",
+		"metadata":   map[string]interface{}{"name": "run-1", "namespace": "ns"},
+	}}
+	listKinds := map[schema.GroupVersionResource]string{
+		{Group: "michelangelo.uber.com", Version: "v2", Resource: "pipelineruns"}: "PipelineRunList",
+	}
+
+	tests := []struct {
+		name         string
+		serverCRD    *apiextv1.CustomResourceDefinition
+		newCRD       *apiextv1.CustomResourceDefinition
+		wantPath     string
+		wantOldField string
+	}{
+		{
+			name: "field on server is missing from this binary's CRD",
+			serverCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
+				"pipeline":   {Type: "object"},
+				"parent_run": {Type: "object"},
+			}),
+			newCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
+				"pipeline": {Type: "object"},
+			}),
+			wantPath:     "deleted field .spec.parent_run",
+			wantOldField: `"parent_run":{"type":"object"}`,
+		},
+		{
+			name: "several fields on server are missing from this binary's CRD",
+			serverCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
+				"pipeline":    {Type: "object"},
+				"parent_run":  {Type: "object"},
+				"resume_from": {Type: "string"},
+			}),
+			newCRD: pipelineRunCRD(map[string]apiextv1.JSONSchemaProps{
+				"pipeline": {Type: "object"},
+			}),
+			wantPath:     "deleted field .spec.resume_from",
+			wantOldField: `"resume_from":{"type":"string"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zap.ErrorLevel)
+			crdGateway := gateway{
+				logger:        zap.New(core),
+				apiExtClient:  apiExtFake.NewSimpleClientset(tt.serverCRD),
+				dynamicClient: fake.NewSimpleDynamicClientWithCustomListKinds(scheme.Scheme, listKinds, existingRun),
+			}
+
+			err := crdGateway.ConditionalUpsert(context.Background(), tt.newCRD, false)
+
+			assert.ErrorContains(t, err, tt.wantPath)
+			entries := logs.FilterMessage("incompatible CRD schema diff").All()
+			if !assert.Len(t, entries, 1) {
+				return
+			}
+			entry := entries[0]
+			assert.Equal(t, zap.ErrorLevel, entry.Level)
+			fields := entry.ContextMap()
+			assert.Equal(t, "pipelineruns.michelangelo.uber.com", fields["name"])
+			assert.Equal(t, "v2", fields["version"])
+			assert.Contains(t, fields["reasons"], tt.wantPath)
+			assert.Contains(t, fields["old_schema"], tt.wantOldField)
+			assert.NotContains(t, fields["new_schema"], tt.wantOldField)
+			assert.Contains(t, fields["new_schema"], `"pipeline":{"type":"object"}`)
+		})
+	}
 }

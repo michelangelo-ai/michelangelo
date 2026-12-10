@@ -191,13 +191,10 @@ func formatIncompatibilityDetails(details []VersionIncompatibility) string {
 	return "; " + strings.Join(parts, ", ")
 }
 
-// logSchemaDiff emits a debug log with the full old and new OpenAPI schemas for each
-// incompatible version, enabling side-by-side comparison without a redeploy.
-// Enable via the /debug/logging endpoint (uMonitor debug admin tab).
+// logSchemaDiff logs, at error level, the old (server) and new (this binary) OpenAPI schema
+// of each incompatible version, so the log line alone shows what differed. Only the
+// incompatible versions' schemas are emitted, not the whole CRD.
 func (r *gateway) logSchemaDiff(oldCRD, newCRD *apiextv1.CustomResourceDefinition, details []VersionIncompatibility) {
-	if !r.logger.Core().Enabled(zap.DebugLevel) {
-		return
-	}
 	oldVersions := make(map[string]*apiextv1.CustomResourceDefinitionVersion, len(oldCRD.Spec.Versions))
 	for i := range oldCRD.Spec.Versions {
 		oldVersions[oldCRD.Spec.Versions[i].Name] = &oldCRD.Spec.Versions[i]
@@ -218,7 +215,7 @@ func (r *gateway) logSchemaDiff(oldCRD, newCRD *apiextv1.CustomResourceDefinitio
 				newSchema = string(b)
 			}
 		}
-		r.logger.Debug("incompatible CRD schema diff",
+		r.logger.Error("incompatible CRD schema diff",
 			zap.String("name", oldCRD.Name),
 			zap.String("version", d.Version),
 			zap.Strings("reasons", d.Reasons),
