@@ -516,6 +516,132 @@ func TestConditionalUpsert_removedFieldWithInstances(t *testing.T) {
 			wantOldHas:   `"group":{"type":"string"}`,
 			wantNewLacks: `"group"`,
 		},
+		{
+			name: "anyOf element removed reports its original index",
+			serverCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "sprockets.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "sprockets", Kind: "Sprocket", ListKind: "SprocketList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"value": {AnyOf: []apiextv1.JSONSchemaProps{
+										{Type: "string"},
+										{Type: "integer"},
+									}},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			newCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "sprockets.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "sprockets", Kind: "Sprocket", ListKind: "SprocketList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"value": {AnyOf: []apiextv1.JSONSchemaProps{
+										{Type: "string"},
+									}},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			dynamicClient: func() *fake.FakeDynamicClient {
+				return fake.NewSimpleDynamicClientWithCustomListKinds(scheme.Scheme,
+					map[schema.GroupVersionResource]string{
+						{Group: "example.com", Version: "v1", Resource: "sprockets"}: "SprocketList",
+					},
+					&unstructured.Unstructured{Object: map[string]interface{}{
+						"apiVersion": "example.com/v1",
+						"kind":       "Sprocket",
+						"metadata":   map[string]interface{}{"name": "x-1", "namespace": "ns"},
+					}})
+			},
+			wantErrPath:  "deleted element at .spec.value.anyOf[1]",
+			wantLogCount: 1,
+			wantReasons:  []interface{}{"deleted element at .spec.value.anyOf[1]"},
+			wantOldHas:   `"anyOf":[{"type":"string"},{"type":"integer"}]`,
+			wantNewLacks: `"integer"`,
+		},
+		{
+			name: "anyOf element modified reports its index",
+			serverCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "cogs.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "cogs", Kind: "Cog", ListKind: "CogList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"value": {AnyOf: []apiextv1.JSONSchemaProps{
+										{Type: "string"},
+										{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+											"a": {Type: "string"},
+											"b": {Type: "string"},
+										}},
+									}},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			newCRD: &apiextv1.CustomResourceDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "cogs.example.com"},
+				Spec: apiextv1.CustomResourceDefinitionSpec{
+					Group: "example.com",
+					Names: apiextv1.CustomResourceDefinitionNames{Plural: "cogs", Kind: "Cog", ListKind: "CogList"},
+					Versions: []apiextv1.CustomResourceDefinitionVersion{{
+						Name: "v1", Served: true, Storage: true,
+						Schema: &apiextv1.CustomResourceValidation{OpenAPIV3Schema: &apiextv1.JSONSchemaProps{
+							Type: "object",
+							Properties: map[string]apiextv1.JSONSchemaProps{
+								"spec": {Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+									"value": {AnyOf: []apiextv1.JSONSchemaProps{
+										{Type: "string"},
+										{Type: "object", Properties: map[string]apiextv1.JSONSchemaProps{
+											"a": {Type: "string"},
+										}},
+									}},
+								}},
+							},
+						}},
+					}},
+				},
+			},
+			dynamicClient: func() *fake.FakeDynamicClient {
+				return fake.NewSimpleDynamicClientWithCustomListKinds(scheme.Scheme,
+					map[schema.GroupVersionResource]string{
+						{Group: "example.com", Version: "v1", Resource: "cogs"}: "CogList",
+					},
+					&unstructured.Unstructured{Object: map[string]interface{}{
+						"apiVersion": "example.com/v1",
+						"kind":       "Cog",
+						"metadata":   map[string]interface{}{"name": "x-1", "namespace": "ns"},
+					}})
+			},
+			wantErrPath:  "deleted field .spec.value.anyOf[1].b",
+			wantLogCount: 1,
+			wantReasons:  []interface{}{"deleted field .spec.value.anyOf[1].b"},
+			wantOldHas:   `"b":{"type":"string"}`,
+			wantNewLacks: `"b"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

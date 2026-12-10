@@ -167,27 +167,39 @@ func (d *schemaDiff) incompatibleReasons(path string) []string {
 
 // schemaArrayDiff compares two arrays of JSON property schemas
 type schemaArrayDiff struct {
-	deleted  []*apiextv1.JSONSchemaProps
+	// deleted and modified keep each element's position in the old array, so
+	// diagnostics can point at the right entry.
+	deleted  []indexedSchema
 	added    []*apiextv1.JSONSchemaProps
-	modified []*schemaDiff
+	modified []indexedDiff
+}
+
+type indexedSchema struct {
+	index  int
+	schema *apiextv1.JSONSchemaProps
+}
+
+type indexedDiff struct {
+	index int
+	diff  *schemaDiff
 }
 
 // newSchemaArrayDiff compares two arrays of JSON property schemas
 func newSchemaArrayDiff(old []apiextv1.JSONSchemaProps, new []apiextv1.JSONSchemaProps) *schemaArrayDiff {
 
-	var deletedProps []*apiextv1.JSONSchemaProps
+	var deletedProps []indexedSchema
 	var addedProps []*apiextv1.JSONSchemaProps
-	var modifiedProps []*schemaDiff
+	var modifiedProps []indexedDiff
 	n := len(old)
 	for i := 0; i < n; i++ {
 		if i >= len(new) {
-			deletedProps = append(deletedProps, &old[i])
+			deletedProps = append(deletedProps, indexedSchema{index: i, schema: &old[i]})
 			continue
 		}
 
 		diff := newSchemaDiff(&old[i], &new[i])
 		if diff != nil {
-			modifiedProps = append(modifiedProps, diff)
+			modifiedProps = append(modifiedProps, indexedDiff{index: i, diff: diff})
 		}
 	}
 
@@ -214,7 +226,7 @@ func (d *schemaArrayDiff) compatible() bool {
 
 	// not compatible if there is incompatible modifications
 	for _, v := range d.modified {
-		if !v.compatible() {
+		if !v.diff.compatible() {
 			return false
 		}
 	}
@@ -227,11 +239,11 @@ func (d *schemaArrayDiff) incompatibleReasons(prefix string) []string {
 		return nil
 	}
 	var reasons []string
-	for i := range d.deleted {
-		reasons = append(reasons, fmt.Sprintf("deleted element at %s[%d]", prefix, i))
+	for _, del := range d.deleted {
+		reasons = append(reasons, fmt.Sprintf("deleted element at %s[%d]", prefix, del.index))
 	}
 	for _, mod := range d.modified {
-		reasons = append(reasons, mod.incompatibleReasons(prefix)...)
+		reasons = append(reasons, mod.diff.incompatibleReasons(fmt.Sprintf("%s[%d]", prefix, mod.index))...)
 	}
 	return reasons
 }
