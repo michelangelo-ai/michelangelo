@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/gogo/protobuf/proto"
 	pbtypes "github.com/gogo/protobuf/types"
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
@@ -3631,4 +3632,153 @@ func TestTruncateAttemptMessage(t *testing.T) {
 	got := truncateAttemptMessage(long)
 	require.True(t, utf8.ValidString(got))
 	require.Contains(t, got, attemptMessageTruncated)
+}
+
+// stepJob returns the name of the job recorded in a step's resources, or "" when there is none.
+func stepJob(t *testing.T, step *v2.PipelineRunStepInfo) string {
+	t.Helper()
+	_, job := splitTaskRunResource(step)
+	return job.GetInternalResource().GetEntity().GetName()
+}
+
+func TestGetStepInfoFromTaskProgressJob(t *testing.T) {
+	t.Run("a job report records the job and keeps the task path as the name", func(t *testing.T) {
+		step := getStepInfoFromTaskProgress(&TaskProgress{
+			TaskName:       "run",
+			TaskPath:       "tasks.etl.job.run",
+			TaskLog:        "https://logs/1",
+			TaskState:      pipelinerunutils.UniflowTaskStateRunning,
+			RetryAttemptID: "1",
+			TaskRunID:      "etl-job-x1",
+			TaskType:       "SparkJob",
+		}, "pipeline-ns")
+
+		require.Equal(t, "tasks.etl.job.run", step.Name)
+		require.Len(t, step.Resources, 2)
+		// The attempt's driver URL is kept as before.
+		require.Equal(t, "Retry-Attempt1-DriverURL", step.Resources[0].GetExternalResource().GetName())
+		internal := step.Resources[1].GetInternalResource()
+		require.Equal(t, "SparkJob", internal.GetEntityType().Kind)
+		require.Equal(t, "etl-job-x1", internal.GetEntity().GetName())
+	})
+
+	t.Run("without a job the step is named after the task path", func(t *testing.T) {
+		step := getStepInfoFromTaskProgress(&TaskProgress{
+			TaskName:       "run",
+			TaskPath:       "tasks.etl.job.run",
+			TaskState:      pipelinerunutils.UniflowTaskStatePending,
+			RetryAttemptID: "1",
+		}, "pipeline-ns")
+
+		require.Equal(t, "tasks.etl.job.run", step.Name)
+		require.Len(t, step.Resources, 1)
+		require.Empty(t, stepJob(t, step))
+	})
+}
+
+func TestMergeStepInfoWithTaskRun(t *testing.T) {
+	// report sends a progress report for the task "train"; job and kind are empty until the job exists.
+	report := func(attempt, job, kind, state string) *v2.PipelineRunStepInfo {
+		return getStepInfoFromTaskProgress(&TaskProgress{
+			TaskName:       "train",
+			TaskPath:       "tasks.train",
+			TaskLog:        "s3://logs/" + attempt,
+			TaskState:      state,
+			RetryAttemptID: attempt,
+			TaskRunID:      job,
+			TaskType:       kind,
+		}, "test-ns")
+	}
+	replay := func(steps ...*v2.PipelineRunStepInfo) *v2.PipelineRunStepInfo {
+		merged := steps[0]
+		for _, s := range steps[1:] {
+			merged = mergeStepInfoWithTaskRun(merged, s)
+		}
+		return merged
+	}
+
+	t.Run("reports without a job keep the attempt's job", func(t *testing.T) {
+		merged := replay(
+			report("1", "", "", pipelinerunutils.UniflowTaskStatePending),
+			report("1", "job-1", "RayJob", pipelinerunutils.UniflowTaskStateRunning),
+			// e.g. a task's own result report
+			report("1", "", "", pipelinerunutils.UniflowTaskStateSucceeded),
+		)
+		require.Equal(t, "tasks.train", merged.Name)
+		require.Equal(t, v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED, merged.State)
+		require.Equal(t, "job-1", stepJob(t, merged))
+		// Driver URLs are tracked per attempt as before.
+		require.Equal(t, []string{"1"}, merged.AttemptIds)
+		require.Len(t, merged.Resources, 2)
+		require.Equal(t, "Retry-Attempt1-DriverURL", merged.Resources[0].GetExternalResource().GetName())
+	})
+
+	t.Run("each retry keeps its own job", func(t *testing.T) {
+		merged := replay(
+			report("1", "job-1", "RayJob", pipelinerunutils.UniflowTaskStateRunning),
+			report("1", "job-1", "RayJob", pipelinerunutils.UniflowTaskStateFailed),
+			report("2", "", "", pipelinerunutils.UniflowTaskStatePending),
+		)
+		require.Equal(t, "tasks.train", merged.Name)
+		require.Empty(t, stepJob(t, merged))
+		require.Equal(t, []string{"1", "2"}, merged.AttemptIds)
+		require.Len(t, merged.AttemptDetails, 1)
+		snapshot := merged.AttemptDetails[0].StepInfo
+		require.Equal(t, "tasks.train", snapshot.Name)
+		require.Equal(t, "job-1", stepJob(t, snapshot))
+		require.Equal(t, "s3://logs/1", snapshot.Resources[0].GetExternalResource().GetUrl())
+
+		merged = mergeStepInfoWithTaskRun(merged, report("2", "job-2", "RayJob", pipelinerunutils.UniflowTaskStateRunning))
+		require.Equal(t, "tasks.train", merged.Name)
+		require.Equal(t, "job-2", stepJob(t, merged))
+		require.Equal(t, "job-1", stepJob(t, merged.AttemptDetails[0].StepInfo))
+	})
+
+	t.Run("a report without a job does not rename the step", func(t *testing.T) {
+		// Starlark bundled before job reporting sends the job name as its task path.
+		legacy := getStepInfoFromTaskProgress(&TaskProgress{
+			TaskName:       "train",
+			TaskPath:       "job-1",
+			TaskState:      pipelinerunutils.UniflowTaskStateSucceeded,
+			RetryAttemptID: "1",
+		}, "test-ns")
+		merged := replay(
+			report("1", "job-1", "RayJob", pipelinerunutils.UniflowTaskStateRunning),
+			legacy,
+		)
+		require.Equal(t, "tasks.train", merged.Name)
+		require.Equal(t, v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED, merged.State)
+		require.Equal(t, "job-1", stepJob(t, merged))
+	})
+
+	t.Run("a report without an attempt ID keeps the step's run and name", func(t *testing.T) {
+		// Tasks that predate retry attempts report their result without an attempt ID.
+		legacy := getStepInfoFromTaskProgress(&TaskProgress{
+			TaskName:  "train",
+			TaskPath:  "job-1",
+			TaskState: pipelinerunutils.UniflowTaskStateSucceeded,
+		}, "test-ns")
+		merged := replay(
+			report("1", "job-1", "RayJob", pipelinerunutils.UniflowTaskStateRunning),
+			legacy,
+		)
+		require.Equal(t, "tasks.train", merged.Name)
+		require.Equal(t, v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED, merged.State)
+		require.Equal(t, "job-1", stepJob(t, merged))
+		require.Equal(t, []string{"1"}, merged.AttemptIds)
+	})
+
+	t.Run("steps without jobs merge as before", func(t *testing.T) {
+		steps := []*v2.PipelineRunStepInfo{
+			report("1", "", "", pipelinerunutils.UniflowTaskStateRunning),
+			report("1", "", "", pipelinerunutils.UniflowTaskStateFailed),
+			report("2", "", "", pipelinerunutils.UniflowTaskStateRunning),
+		}
+		withJob := replay(steps...)
+		without := steps[0]
+		for _, s := range steps[1:] {
+			without = mergePipelineRunStepInfo(without, s)
+		}
+		require.True(t, proto.Equal(without, withJob))
+	})
 }
