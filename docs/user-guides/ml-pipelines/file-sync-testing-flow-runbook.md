@@ -77,6 +77,26 @@ ma pipeline dev-run --file-sync --file <path_to_pipeline.yaml>
 * **With Git metadata:** Only sends files that actually changed since the image was built  
 * **Without Git metadata:** Sends all your uncommitted changes (may include extra files)
 
+**File sync and task caching**
+
+With `remote-run`, a task that has `cache_enabled=True` gets a default cache version when nothing else sets one: the task has no `cache_version`, and the run passes no cache version variable (`--env CACHE_VERSION=...`, or one of the per-task variables in the [caching guide](./cache-and-pipelinerun-resume-form.md#task-caching)). The default covers the image name and tag and the content of the synced files:
+
+* A run reuses a cached result only from a run with the same image name and tag and the same synced file content.
+* A change to any synced file gives every such task a new cache version, whether or not the task uses that file.
+* If you restore the files to an earlier state, tasks reuse the results cached for that state.
+* A run that syncs files does not reuse results from a run of the same image that synced none.
+* If the client is older than the worker and sends no digest of the synced files, each upload gets its own cache version, so two uploads of the same files do not share results.
+
+The image is identified by its name and tag, not by its content. After you rebuild an image under the same tag, use a new tag or set a new `cache_version`.
+
+A task that sets `cache_version` keeps that version, whatever the run passes. In a run that passes `CACHE_VERSION`, a task without its own `cache_version` uses the run's value, unless the run also passes a per-task variable for that task. In both cases, change the version yourself when your edits should produce a new result.
+
+`ma pipeline dev-run` does not use this default. Each pipeline run has its own cache version, so it reuses another run's results only when you resume from that run. Resume does not check whether the synced files changed.
+
+If a task cannot download the synced files, it logs `Development file sync failed` and runs the image's code. Its result is still stored as if the files had been synced, so a later run of the same changes with caching on reuses a result your edits did not produce. If you see this message, fix the download, then set a new `cache_version` on the task so that the next run does not reuse that result. Editing a synced file has the same effect only for a task that uses the default version.
+
+See [Uniflow caching and pipeline run resume](./cache-and-pipelinerun-resume-form.md#task-caching).
+
 ## What gets synced
 
 **Files included:**

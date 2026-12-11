@@ -242,8 +242,12 @@ or distributed across Ray/Spark clusters depending on the config.
   results before execution. If found, returns cached result. If not found,
   executes and caches the result. Defaults to False.
 - `cache_version` - Optional version identifier for cached results. When None,
-  version is calculated from the Docker image ID. Use this to maintain
-  multiple cache versions for the same task.
+  a lookup or a store uses the cache version environment variable
+  that the run sets for it (a pipeline run always sets one). Without
+  one, the version is a hash of the task image name and tag, together
+  with the synced files when file sync is on. The caching guide lists
+  the variables and their order. Use this to maintain multiple cache
+  versions for the same task.
 - `retry_attempts` - Number of times to retry failed executions. Defaults to 0
   (no retries).
 - `image_spec` - Optional container image specification. Allows specifying custom
