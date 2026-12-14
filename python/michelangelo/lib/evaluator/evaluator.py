@@ -39,8 +39,8 @@ _logger = logging.getLogger(__name__)
 _AGGREGATION_METRICS = (MeanMetric, SumMetric, MinMetric, MaxMetric)
 
 # Result keys, next to each embedding metric's value, for the rows it scored and
-# their dimension. Not metrics: the evaluator task moves them into their own
-# table.
+# their dimension. Not metrics: returned only when asked for, and the evaluator
+# task moves them into their own table.
 SCORED_ROWS_PREFIX = "_scored_rows/"
 SCORED_DIM_PREFIX = "_scored_dim/"
 
@@ -190,7 +190,9 @@ class TorchMetricEvaluator:
             len(self.collections),
         )
 
-    def evaluate(self, df: pd.DataFrame) -> dict[str, Any]:
+    def evaluate(
+        self, df: pd.DataFrame, *, include_scoring_details: bool = False
+    ) -> dict[str, Any]:
         """Compute every configured metric over a DataFrame.
 
         Each collection is updated, computed, and reset in turn, so metric state
@@ -198,6 +200,10 @@ class TorchMetricEvaluator:
 
         Args:
             df: The rows to evaluate.
+            include_scoring_details: Also return, for each embedding metric, the
+                rows it scored and their dimension, under the
+                ``_scored_rows/<name>`` and ``_scored_dim/<name>`` keys. These
+                are bookkeeping, not metrics, so they are left out by default.
 
         Returns:
             Metric name -> computed value.
@@ -243,17 +249,21 @@ class TorchMetricEvaluator:
             del data  # Free the tensors now that the update has consumed them.
 
             results.update(_scalarize(collection.compute()))
-            results.update(_scoring_details(collection))
+            if include_scoring_details:
+                results.update(_scoring_details(collection))
             # Free internal state; retrieval metrics hold every sample.
             collection.reset()
 
         return results
 
-    def compute(self) -> dict[str, Any]:
+    def compute(self, *, include_scoring_details: bool = False) -> dict[str, Any]:
         """Compute every collection from its currently accumulated state.
 
         Use this when collections were updated incrementally rather than through
         `evaluate`.
+
+        Args:
+            include_scoring_details: As in `evaluate`.
 
         Returns:
             Metric name -> computed value.
@@ -268,7 +278,8 @@ class TorchMetricEvaluator:
                         "metric=%s state=%s", name, metric_state_for_logging(metric)
                     )
             results.update(_scalarize(collection.compute()))
-            results.update(_scoring_details(collection))
+            if include_scoring_details:
+                results.update(_scoring_details(collection))
 
         return results
 

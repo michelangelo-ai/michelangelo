@@ -210,7 +210,7 @@ class EvaluateTest(TestCase):
         self.assertAlmostEqual(results["emb_cosine_mean"], 1.0, places=5)
 
     def test_embedding_metrics_report_rows_scored_and_dim(self):
-        """Each embedding metric's scored rows and dimension get their own keys."""
+        """Scored rows and dimension are returned only when asked for."""
         config = EvaluatorConfig(
             metrics=[
                 MetricConfig(
@@ -233,7 +233,11 @@ class EvaluateTest(TestCase):
             {"embedding": embeddings, "user_id": [f"u{i}" for i in range(51)]}
         )
 
-        results = TorchMetricEvaluator(config).evaluate(data)
+        evaluator = TorchMetricEvaluator(config)
+        self.assertEqual(
+            sorted(evaluator.evaluate(data)), ["emb_cosine_mean", "emb_cosine_p50"]
+        )
+        results = evaluator.evaluate(data, include_scoring_details=True)
 
         self.assertEqual(results["_scored_rows/emb_cosine_mean"], 50)
         self.assertEqual(results["_scored_rows/emb_cosine_p50"], 20)
