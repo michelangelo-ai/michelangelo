@@ -15,9 +15,11 @@ pytest.importorskip("torchmetrics")
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from michelangelo.lib.evaluator.dataframe import evaluate_dataframe  # noqa: E402
 from michelangelo.lib.evaluator.embedding_metrics import (  # noqa: E402
     EmbeddingCosineSimilarity,
 )
+from michelangelo.lib.evaluator.evaluator import TorchMetricEvaluator  # noqa: E402
 from michelangelo.lib.evaluator.report_generator import (  # noqa: E402
     build_combined_report,
 )
@@ -45,6 +47,7 @@ from michelangelo.workflow.tasks.evaluator.task import (  # noqa: E402
     COMBINED_REPORT_KEY,
     _apply_preprocessor,
     _evaluate_segment,
+    _evaluate_segmented,
     _fill_segment_nulls,
     _groupby_segments,
     _load_dataset,
@@ -217,6 +220,60 @@ class SegmentHelpersTest(TestCase):
         assert row["auc"].iloc[0] == 0.75
         assert row["region"].iloc[0] == "us"
         assert row["_segment_row_count"].iloc[0] == 2
+
+
+class LibraryParityTest(TestCase):
+    """The pandas-only library path matches the task's Ray path."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Start a local Ray instance."""
+        _init_ray()
+
+    def test_segmented_summary_matches(self):
+        """Same rows, scopes and metric values from both paths."""
+        df = pd.DataFrame(
+            {
+                "pred": [0.9, 0.8, 0.2, 0.1, 0.7, 0.3, 0.6, 0.4, 0.5],
+                "label": [1, 1, 0, 0, 0, 1, 1, 0, 1],
+                "city": ["sf", "sf", "sf", "sf", "nyc", "nyc", "nyc", None, "la"],
+            }
+        )
+        config = EvaluatorConfig(
+            metrics=[
+                MetricConfig(
+                    name="auroc",
+                    metric="torchmetrics.classification.BinaryAUROC",
+                    columns=ColumnMapping(prediction_col="pred", target_col="label"),
+                ),
+                MetricConfig(
+                    name="mean_pred",
+                    metric="torchmetrics.aggregation.MeanMetric",
+                    columns=ColumnMapping(prediction_col="pred", target_col="label"),
+                ),
+            ],
+            segment_columns=["city"],
+            min_segment_row_count=2,
+        )
+        evaluator = TorchMetricEvaluator(config)
+
+        task_summary, task_charts, _ = _evaluate_segmented(
+            ray.data.from_pandas(df), evaluator, config
+        )
+        lib = evaluate_dataframe(df, evaluator)
+
+        def normalize(summary: pd.DataFrame) -> pd.DataFrame:
+            return (
+                summary[sorted(summary.columns)]
+                .sort_values("city")
+                .reset_index(drop=True)
+            )
+
+        pd.testing.assert_frame_equal(
+            normalize(task_summary), normalize(lib.summary_df), check_dtype=False
+        )
+        assert lib.summary_df.iloc[0]["city"] == "GLOBAL"
+        assert set(task_charts["segment"]) == set(lib.chart_df["segment"])
 
 
 class LoadDatasetTest(TestCase):

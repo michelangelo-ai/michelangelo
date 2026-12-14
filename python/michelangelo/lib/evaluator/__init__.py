@@ -24,6 +24,8 @@ pandas, or protobuf until a name that needs them is accessed.
 Submodules:
     ``evaluator``: the ``TorchMetricEvaluator`` entry point.
     ``embedding_metrics``: intrinsic embedding metrics (TorchMetrics ``Metric``s).
+    ``dataframe``: ``evaluate_dataframe``, one call that evaluates a pandas
+        DataFrame overall and per segment and gates it, without Ray.
     ``metrics``: metric instantiation, dtype resolution, tensor extraction.
     ``config``: loading an ``EvaluatorConfig`` from a dict or YAML.
     ``chart_data``: ROC/PR curves, regression errors, segment filtering.
@@ -40,6 +42,10 @@ if TYPE_CHECKING:
     from michelangelo.lib.evaluator.config import (
         load_config_from_dict,
         load_config_from_yaml,
+    )
+    from michelangelo.lib.evaluator.dataframe import (
+        EvaluationResult,
+        evaluate_dataframe,
     )
     from michelangelo.lib.evaluator.embedding_metrics import (
         EmbeddingCosineSimilarity,
@@ -76,6 +82,7 @@ if TYPE_CHECKING:
 
 _EVALUATOR = "michelangelo.lib.evaluator.evaluator"
 _EMBEDDING = "michelangelo.lib.evaluator.embedding_metrics"
+_DATAFRAME = "michelangelo.lib.evaluator.dataframe"
 _CONFIG = "michelangelo.lib.evaluator.config"
 _SANITY = "michelangelo.lib.evaluator.sanity"
 _REPORT = "michelangelo.lib.evaluator.report_generator"
@@ -85,6 +92,8 @@ _SCHEMA = "michelangelo.workflow.schema.evaluator"
 _EXPORTS = {
     "TorchMetricEvaluator": _EVALUATOR,
     "create_evaluator": _EVALUATOR,
+    "EvaluationResult": _DATAFRAME,
+    "evaluate_dataframe": _DATAFRAME,
     "EmbeddingCosineSimilarity": _EMBEDDING,
     "EmbeddingDeadDimensions": _EMBEDDING,
     "EmbeddingEffectiveRank": _EMBEDDING,
@@ -121,6 +130,7 @@ __all__ = [
     "EmbeddingSilhouette",
     "EmbeddingUniformity",
     "EmbeddingZeroRate",
+    "EvaluationResult",
     "EvaluatorConfig",
     "MetricConfig",
     "SanityCheck",
@@ -129,6 +139,7 @@ __all__ = [
     "TorchMetricEvaluator",
     "build_combined_report",
     "create_evaluator",
+    "evaluate_dataframe",
     "format_failures",
     "generate_evaluation_report",
     "load_config_from_dict",
