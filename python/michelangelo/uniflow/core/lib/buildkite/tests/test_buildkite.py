@@ -1,5 +1,6 @@
 """Hermetic tests for the public Buildkite API, transport, and compilation."""
 
+import ast
 import importlib.util
 import io
 import json
@@ -16,6 +17,7 @@ import pytest
 
 from michelangelo.uniflow.core import workflow
 from michelangelo.uniflow.core.build import build
+from michelangelo.uniflow.core.context import Context
 from michelangelo.uniflow.core.lib.buildkite import (
     Build,
     cancel_build,
@@ -200,6 +202,7 @@ def test_snapshot_operations(opener: Mock, function, method, suffix, state) -> N
         (invoke_build, {"pipeline": "smoke-test", "timeout_seconds": 0}),
         (invoke_build, {"pipeline": "smoke-test", "timeout_seconds": 86401}),
         (invoke_build, {"pipeline": "smoke-test", "poll_interval": 3601}),
+        (invoke_build, {"pipeline": "smoke-test", "display_name": 42}),
         (
             wait_for_build,
             {"pipeline": "smoke-test", "build_number": 17, "poll_interval": -1},
@@ -482,29 +485,59 @@ def test_local_interruption_requests_cancellation(opener: Mock, clock: Clock) ->
     assert not clock.sleeps
 
 
-def test_invoke_submits_once_then_waits(opener: Mock, clock: Clock) -> None:
-    """Invoke composes submission and polling with the same contract."""
+@workflow()
+def local_invoke_probe(display_options: dict) -> None:
+    """Exercise the normal local workflow runner with the Buildkite binding."""
+    result = invoke_build(
+        "smoke-test",
+        "feature",
+        "sha",
+        env={"MODE": "smoke"},
+        timeout_seconds=60,
+        poll_interval=1,
+        **display_options,
+    )
+    print(result)
+
+
+@pytest.mark.parametrize(
+    "display_options",
+    [
+        {},
+        {"display_name": None},
+        {"display_name": ""},
+        {"display_name": "Verify build"},
+    ],
+    ids=["omitted", "none", "blank", "named"],
+)
+def test_local_workflow_submits_once_then_waits(
+    opener: Mock,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    display_options: dict,
+) -> None:
+    """Local execution preserves the existing request and result contract."""
     opener.open.side_effect = [
         response(snapshot("scheduled")),
         response(snapshot("running")),
         response(snapshot()),
     ]
-    assert (
-        invoke_build(
-            "smoke-test",
-            "feature",
-            "sha",
-            env={"MODE": "smoke"},
-            timeout_seconds=60,
-            poll_interval=1,
-        )
-        == expected()
-    )
+    monkeypatch.setenv("UF_LOCAL_RUN", "0")
+    monkeypatch.setenv("UF_STORAGE_URL", "")
+    Context(_args=[], _target="local-run").run(local_invoke_probe, display_options)
+    assert ast.literal_eval(capsys.readouterr().out) == expected()
     assert [call.args[0].method for call in opener.open.call_args_list] == [
         "POST",
         "GET",
         "GET",
     ]
+    assert json.loads(opener.open.call_args_list[0].args[0].data) == {
+        "branch": "feature",
+        "commit": "sha",
+        "message": "",
+        "env": {"MODE": "smoke"},
+    }
     assert clock.sleeps == [1]
 
 
@@ -800,6 +833,29 @@ def test_compilation_binds_every_operation_without_network(opener: Mock) -> None
     assert "timeout_seconds=60" in source
     assert "env=None" in source
     assert "cancel_on_timeout=False" in source
+    opener.open.assert_not_called()
+
+
+@workflow()
+def compile_display_name_probe():
+    """Exercise named, null, and omitted keyword arguments in the compiler."""
+    return [
+        invoke_build("smoke-test", display_name="Verify build"),
+        invoke_build("smoke-test", display_name=None),
+        invoke_build("smoke-test"),
+    ]
+
+
+def test_compilation_preserves_display_name_omission(opener: Mock) -> None:
+    """Do not forward an omitted keyword to workers that cannot accept it."""
+    package = build(compile_display_name_probe)
+    source = package.files[package.main_file].decode()
+    assert (
+        "__buildkite__.invoke_build('smoke-test', display_name='Verify build')"
+        in source
+    )
+    assert "__buildkite__.invoke_build('smoke-test', display_name=None)" in source
+    assert "__buildkite__.invoke_build('smoke-test')" in source
     opener.open.assert_not_called()
 
 

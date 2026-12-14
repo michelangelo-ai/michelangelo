@@ -350,6 +350,7 @@ def invoke_build(
     metadata: Optional[dict[str, str]] = None,
     timeout_seconds: int = 3600,
     poll_interval: int = 30,
+    display_name: Optional[str] = None,
 ) -> Build:
     """Submit once, then wait for passed; validate wait options before submitting.
 
@@ -362,6 +363,8 @@ def invoke_build(
         metadata: Optional string metadata; never include secrets.
         timeout_seconds: Wait budget after submission, from 1 to 86400 seconds.
         poll_interval: Poll delay, from 1 to 3600 seconds.
+        display_name: Optional progress label for workers that report Buildkite
+            progress. Ignored in local execution and never sent to Buildkite.
 
     Returns:
         The passed build's compact snapshot.
@@ -374,6 +377,8 @@ def invoke_build(
         TimeoutError: The wait deadline expired and best-effort cancellation
             was requested for the submitted build.
     """
+    if display_name is not None and not isinstance(display_name, str):
+        raise ValueError("invoke_build: display_name must be a string or None")
     _validated(
         "invoke_build",
         _WaitOptions,

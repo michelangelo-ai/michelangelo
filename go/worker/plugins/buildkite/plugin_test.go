@@ -82,26 +82,43 @@ func TestTriggerDefaultsAndNullableMaps(t *testing.T) {
 }
 
 func TestInvokeForwardsAllArgumentsAndPolls(t *testing.T) {
-	env := newEnvironment(t)
-	cad := env.Cadence.GetTestWorkflowEnvironment()
-	cad.RegisterActivity(buildkite.Activities.TriggerBuildkiteBuild)
-	cad.RegisterActivity(buildkite.Activities.SensorBuildkiteBuild)
-	cad.OnActivity(buildkite.Activities.TriggerBuildkiteBuild, mock.Anything, buildkite.TriggerBuildRequest{
-		Pipeline: "smoke-test", Branch: "feature", Commit: "sha", Message: "test",
-		Env: map[string]string{"CONFIG": "smoke.yaml"}, Metadata: map[string]string{"release": "model"},
-	}).Once().Return(response("scheduled"), nil)
-	req := buildkite.GetBuildRequest{Pipeline: "smoke-test", BuildNumber: 17}
-	cad.OnActivity(buildkite.Activities.SensorBuildkiteBuild, mock.Anything, req).Once().
-		Return(nil, cadence.NewCustomError(buildkite.NotReadyReason, "running"))
-	cad.OnActivity(buildkite.Activities.SensorBuildkiteBuild, mock.Anything, req).Once().
-		Return(response("passed"), nil)
-	got, err := call(t, env, "invoke_build", map[string]interface{}{
-		"pipeline": "smoke-test", "branch": "feature", "commit": "sha", "message": "test",
-		"env": map[string]string{"CONFIG": "smoke.yaml"}, "metadata": map[string]string{"release": "model"},
-		"timeout_seconds": 60, "poll_interval": 1,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, *response("passed"), got)
+	for _, test := range []struct {
+		name     string
+		supplied bool
+		value    interface{}
+	}{
+		{name: "omitted"},
+		{name: "none", supplied: true},
+		{name: "blank", supplied: true, value: ""},
+		{name: "named", supplied: true, value: "Verify build"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			env := newEnvironment(t)
+			cad := env.Cadence.GetTestWorkflowEnvironment()
+			cad.RegisterActivity(buildkite.Activities.TriggerBuildkiteBuild)
+			cad.RegisterActivity(buildkite.Activities.SensorBuildkiteBuild)
+			cad.OnActivity(buildkite.Activities.TriggerBuildkiteBuild, mock.Anything, buildkite.TriggerBuildRequest{
+				Pipeline: "smoke-test", Branch: "feature", Commit: "sha", Message: "test",
+				Env: map[string]string{"CONFIG": "smoke.yaml"}, Metadata: map[string]string{"release": "model"},
+			}).Once().Return(response("scheduled"), nil)
+			req := buildkite.GetBuildRequest{Pipeline: "smoke-test", BuildNumber: 17}
+			cad.OnActivity(buildkite.Activities.SensorBuildkiteBuild, mock.Anything, req).Once().
+				Return(nil, cadence.NewCustomError(buildkite.NotReadyReason, "running"))
+			cad.OnActivity(buildkite.Activities.SensorBuildkiteBuild, mock.Anything, req).Once().
+				Return(response("passed"), nil)
+			parameters := map[string]interface{}{
+				"pipeline": "smoke-test", "branch": "feature", "commit": "sha", "message": "test",
+				"env": map[string]string{"CONFIG": "smoke.yaml"}, "metadata": map[string]string{"release": "model"},
+				"timeout_seconds": 60, "poll_interval": 1,
+			}
+			if test.supplied {
+				parameters["display_name"] = test.value
+			}
+			got, err := call(t, env, "invoke_build", parameters)
+			require.NoError(t, err)
+			assert.Equal(t, *response("passed"), got)
+		})
+	}
 }
 
 func TestGetAndCancelSnapshots(t *testing.T) {
@@ -254,6 +271,8 @@ func TestInvalidArgumentsDoNotSubmit(t *testing.T) {
 		{"invoke_build", map[string]interface{}{"pipeline": "smoke-test", "timeout_seconds": 86401}, "timeout_seconds"},
 		{"invoke_build", map[string]interface{}{"pipeline": "smoke-test", "poll_interval": 3601}, "poll_interval"},
 		{"invoke_build", map[string]interface{}{"pipeline": "smoke-test", "unexpected": 1}, "unexpected"},
+		{"invoke_build", map[string]interface{}{"pipeline": "smoke-test", "display_name": 42}, "display_name"},
+		{"trigger_build", map[string]interface{}{"pipeline": "smoke-test", "display_name": "Verify build"}, "display_name"},
 	}
 	for _, test := range tests {
 		t.Run(test.operation+" "+test.message, func(t *testing.T) {
