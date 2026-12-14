@@ -65,6 +65,8 @@ class DeclarativeHelmArgsTest(TestCase):
                 "apiserver.declarative.enabled=true",
                 "--set",
                 "apiserver.declarative.defaultInterpreter=core-v0.1.0",
+                "--set",
+                "apiserver.declarative.releasesDir=/etc/michelangelo/declarative/releases",
                 "--set-file",
                 "apiserver.declarative.releases.core-v0\\.1\\.0="
                 f"{workdir}/core-v0.1.0.yaml",
