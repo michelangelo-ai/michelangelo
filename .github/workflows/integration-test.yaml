@@ -93,12 +93,13 @@ jobs:
       # Sync restarts only Michelangelo app services (apiserver, envoy, ui, worker,
       # controllermgr). Infrastructure (MySQL, Cadence, the object store, Grafana,
       # Prometheus) is kept running between runs — no re-init overhead. The object
-      # store is pinned to SeaweedFS; a runner cluster created with MinIO must be
-      # recreated once (`ma sandbox delete`) before this step passes.
+      # store is deliberately not pinned: sync keeps the backend the cluster already
+      # runs (SeaweedFS for a new cluster, MinIO for one created before #2367).
+      # Pinning it made every run fail on a MinIO runner cluster, because sync
+      # refuses to switch backends on a live cluster.
       - name: Sync sandbox
         run: |
           $HOME/.local/bin/poetry run ma sandbox sync --workflow cadence \
-            --object-store seaweedfs \
             --set apiserver.metadataStorage.enable=true \
             --set controllermgr.metadataStorage.enable=true \
             --set controllermgr.jobs.k8sengine.mapper.logPersistence.enabled=false \
