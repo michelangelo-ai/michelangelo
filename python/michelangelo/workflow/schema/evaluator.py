@@ -140,6 +140,9 @@ class ColumnMapping:
     Attributes:
         prediction_col: Column name for predictions (arrays for multi-label).
         target_col: Column name for targets/labels (arrays for multi-label).
+            Optional for metrics that read predictions only, such as the
+            aggregation and embedding metrics; required by every metric that
+            compares predictions against a label.
         index_col: Column name for query/group indexes (ranking metrics).
         sample_weight_col: Optional column name for sample weights.
         extra_cols: Optional dict mapping logical names to DataFrame column
@@ -160,7 +163,7 @@ class ColumnMapping:
     """
 
     prediction_col: str
-    target_col: str
+    target_col: str | None = None
     index_col: str | None = None
     sample_weight_col: str | None = None
     extra_cols: dict[str, str] | None = None

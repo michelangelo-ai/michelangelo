@@ -171,8 +171,37 @@ def _require_columns(config: EvaluatorConfig) -> None:
     if missing:
         raise ConfigurationError(
             f"Metric(s) {missing} have no 'columns' mapping, so the evaluator "
-            "does not know which column to read. Set 'columns.prediction_col' "
-            "and 'columns.target_col'."
+            "does not know which column to read. Set 'columns.prediction_col'."
+        )
+
+
+def _require_target_cols(collections: dict[tuple, Any]) -> None:
+    """Reject metrics that compare against a label but name no ``target_col``.
+
+    ``target_col`` is optional so prediction-only metrics (aggregation and
+    embedding) need not point it at a dummy column; every other metric still
+    needs one.
+
+    Args:
+        collections: The evaluator's collections, keyed by ``(columns,
+            filter_expr, pred_dtype, target_dtype)``.
+
+    Raises:
+        ConfigurationError: Naming every metric that needs a target but has
+            none.
+    """
+    missing = [
+        name
+        for (columns, _, _, target_dtype), collection in collections.items()
+        if columns is not None
+        and columns.target_col is None
+        and not _is_aggregation_only(collection, target_dtype)
+        for name in collection
+    ]
+    if missing:
+        raise ConfigurationError(
+            f"Metric(s) {missing} compare predictions against a label but have "
+            "no 'columns.target_col'. Set it to the label column."
         )
 
 
@@ -195,6 +224,8 @@ class TorchMetricEvaluator:
             TypeError: If ``config`` is none of those.
             ConfigurationError: If a metric has no ``columns`` mapping, so the
                 evaluator would not know which column to read.
+            ConfigurationError: If a metric that compares against a label has
+                no ``columns.target_col``.
         """
         if isinstance(config, EvaluatorConfig):
             self.config = config
@@ -211,6 +242,7 @@ class TorchMetricEvaluator:
         # dtype_map mirrors those keys with the resolved dtype pair used to
         # extract tensors.
         self.collections, self.dtype_map = create_metric_collections(self.config)
+        _require_target_cols(self.collections)
 
         _logger.info(
             "TorchMetricEvaluator initialized with %d metric collections",
@@ -325,7 +357,10 @@ class TorchMetricEvaluator:
                 missing_columns.append(
                     f"prediction_col:{column_mapping.prediction_col}"
                 )
-            if column_mapping.target_col not in available_columns:
+            if (
+                column_mapping.target_col
+                and column_mapping.target_col not in available_columns
+            ):
                 missing_columns.append(f"target_col:{column_mapping.target_col}")
             if (
                 column_mapping.index_col
@@ -355,7 +390,8 @@ class TorchMetricEvaluator:
         for collection_key in self.collections:
             column_mapping = collection_key[0]
             columns.add(column_mapping.prediction_col)
-            columns.add(column_mapping.target_col)
+            if column_mapping.target_col:
+                columns.add(column_mapping.target_col)
             if column_mapping.index_col:
                 columns.add(column_mapping.index_col)
             if column_mapping.sample_weight_col:

@@ -194,7 +194,9 @@ def extract_data_for_collection(
             pred_array = np.vstack(pred_array)
         data["predictions"] = cast_array_to_dtype(pred_array, pred_dtype)
 
-    if target_dtype is not None:
+    # Prediction-only collections may name no target; the evaluator rejects a
+    # missing target_col for every metric that needs one.
+    if target_dtype is not None and column_mapping.target_col is not None:
         target_array = df[column_mapping.target_col].to_numpy()
         if len(target_array) > 0 and isinstance(target_array[0], (list, np.ndarray)):
             target_array = np.vstack(target_array)
