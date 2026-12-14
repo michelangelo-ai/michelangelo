@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStyletron } from 'baseui';
 import { ACCESSIBILITY_TYPE, PLACEMENT, StatefulTooltip } from 'baseui/tooltip';
 
@@ -22,7 +22,7 @@ import type { Props } from './types';
  * - Responsive to window resize events
  *
  * @param props.children - Text content to display and potentially truncate
- * @param props.overrides - Tooltip overrides, plus optional Anchor styles for the clipping container
+ * @param props.overrides - BaseUI overrides for the Tooltip component
  *
  * @example
  * ```tsx
@@ -45,15 +45,6 @@ import type { Props } from './types';
  *   </TruncatedText>
  * </td>
  *
- * // Title typography on the clipping container
- * <TruncatedText
- *   overrides={{
- *     Anchor: { style: theme.typography.HeadingSmall }
- *   }}
- * >
- *   Pipeline name
- * </TruncatedText>
- *
  * // With custom tooltip styling
  * <TruncatedText
  *   overrides={{
@@ -72,30 +63,27 @@ export function TruncatedText({ children, overrides }: Props) {
   const [css] = useStyletron();
   const [isOverflowing, setIsOverflowing] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
-  const anchorStyle = overrides?.Anchor?.style;
+
+  const measureOverflow = () => {
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    setIsOverflowing(anchor.scrollWidth > anchor.clientWidth);
+  };
+
+  // Measure after every layout so inherited typography, such as a heading font on a
+  // parent, updates the tooltip without a style prop on this component.
+  useLayoutEffect(() => {
+    measureOverflow();
+  });
 
   useEffect(() => {
-    const handleResize = () => {
-      if (anchorRef.current) {
-        setIsOverflowing(anchorRef.current.scrollWidth > anchorRef.current.clientWidth);
-      }
-    };
-
-    handleResize();
+    const handleResize = () => measureOverflow();
     window.addEventListener('resize', handleResize);
-
     return () => window.removeEventListener('resize', handleResize);
-  }, [children, anchorStyle]);
+  }, []);
 
   const anchorContent = (
-    <div
-      className={css({
-        display: 'flex',
-        maxWidth: '100%',
-        minWidth: 0,
-        ...overrides?.Anchor?.style,
-      })}
-    >
+    <div className={css({ display: 'flex', maxWidth: '100%', minWidth: 0 })}>
       <span className={css({ ...ELLIPSIS_STYLES, minWidth: 0, width: '100%' })} ref={anchorRef}>
         {children}
       </span>

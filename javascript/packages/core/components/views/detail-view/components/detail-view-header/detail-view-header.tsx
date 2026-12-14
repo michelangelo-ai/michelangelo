@@ -81,16 +81,15 @@ export function DetailViewHeader({
                 <Icon name="arrowLeft" size={theme.sizing.scale700} />
               </Button>
             )}
-            <div className={css({ minWidth: 0, flex: '1 1 auto', overflow: 'hidden' })}>
-              <TruncatedText
-                overrides={{
-                  Anchor: {
-                    style: { ...theme.typography.HeadingSmall },
-                  },
-                }}
-              >
-                {title}
-              </TruncatedText>
+            <div
+              className={css({
+                ...theme.typography.HeadingSmall,
+                minWidth: 0,
+                flex: '1 1 auto',
+                overflow: 'hidden',
+              })}
+            >
+              <TruncatedText>{title}</TruncatedText>
             </div>
           </div>
         </h5>

@@ -10,18 +10,4 @@ describe('TruncatedText', () => {
 
     expect(screen.getByText('test')).toBeInTheDocument();
   });
-
-  test('applies anchor style overrides to the clipping container', () => {
-    render(
-      <TruncatedText overrides={{ Anchor: { style: { fontSize: '20px', fontWeight: 700 } } }}>
-        Pipeline name
-      </TruncatedText>,
-      buildWrapper([getBaseProviderWrapper()])
-    );
-
-    expect(screen.getByText('Pipeline name').parentElement).toHaveStyle({
-      fontSize: '20px',
-      fontWeight: '700',
-    });
-  });
 });

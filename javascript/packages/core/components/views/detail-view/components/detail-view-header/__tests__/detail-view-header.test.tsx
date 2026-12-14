@@ -5,8 +5,6 @@ import { Client as Styletron } from 'styletron-engine-atomic';
 import { Provider as StyletronProvider } from 'styletron-react';
 import { vi } from 'vitest';
 
-import { buildWrapper } from '#core/test/wrappers/build-wrapper';
-import { getBaseProviderWrapper } from '#core/test/wrappers/get-base-provider-wrapper';
 import { getRouterWrapper } from '#core/test/wrappers/get-router-wrapper';
 import { ThemeProvider } from '#core/themes/theme-provider';
 import { DetailViewHeader } from '../detail-view-header';
@@ -14,6 +12,7 @@ import { DetailViewHeader } from '../detail-view-header';
 const theme = createTheme({});
 const styletron = new Styletron();
 const title = 'weekly-training-pipeline';
+const RouterWrapper = getRouterWrapper();
 
 function headingTheme(fontSize: string) {
   return {
@@ -29,8 +28,6 @@ function headingTheme(fontSize: string) {
 }
 
 function HeaderHarness({ fontSize }: { fontSize: string }) {
-  const RouterWrapper = getRouterWrapper();
-
   return (
     <StyletronProvider value={styletron}>
       <ThemeProvider theme={headingTheme(fontSize)}>
@@ -43,19 +40,6 @@ function HeaderHarness({ fontSize }: { fontSize: string }) {
 }
 
 describe('DetailViewHeader', () => {
-  it('renders the title with heading typography on the truncation container', () => {
-    render(
-      <DetailViewHeader title="weekly-training-pipeline" />,
-      buildWrapper([getBaseProviderWrapper(), getRouterWrapper()])
-    );
-
-    expect(screen.getByRole('heading', { level: 5 })).toBeInTheDocument();
-    expect(screen.getByText('weekly-training-pipeline').parentElement).toHaveStyle({
-      fontSize: theme.typography.HeadingSmall.fontSize,
-      fontWeight: String(theme.typography.HeadingSmall.fontWeight),
-    });
-  });
-
   it('shows the title tooltip only while the text overflows, including after the heading style changes', async () => {
     let textFits = true;
     const scrollWidth = vi
