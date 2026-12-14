@@ -177,18 +177,36 @@ def _as_column(preds: Any) -> Any:
     return column
 
 
+def _matrix_as_tensor(preds: Any) -> Any:
+    """A numeric ``[N, D]`` NumPy array as a tensor; anything else unchanged.
+
+    Row-wise null handling treats an ndarray as a column of rows, which flattens
+    a 2-D matrix into scalars. A numeric matrix cannot hold a missing row, so it
+    takes the tensor path instead.
+    """
+    if (
+        isinstance(preds, np.ndarray)
+        and preds.ndim == 2
+        and np.issubdtype(preds.dtype, np.number)
+    ):
+        return torch.from_numpy(preds)
+    return preds
+
+
 def _null_mask(preds: Any) -> np.ndarray:
     """Rows with no embedding: None, NaN of any float width, ``pd.NA`` or ``pd.NaT``.
 
     Each row is one value to ``pd.isna``, so a NaN inside a vector is not a
     missing embedding.
     """
+    preds = _matrix_as_tensor(preds)
     if isinstance(preds, torch.Tensor):  # a stacked tensor cannot hold a missing row
         return np.zeros(len(preds), dtype=bool)
     return np.asarray(pd.isna(_as_column(preds)), dtype=bool)
 
 
 def _non_null_rows(preds: Any) -> Rows:
+    preds = _matrix_as_tensor(preds)
     if isinstance(preds, torch.Tensor):
         if preds.numel() and preds.dim() != 2:
             raise ValueError(
