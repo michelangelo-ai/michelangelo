@@ -20,6 +20,11 @@ _RELEASE_DIR = (
     Path(__file__).parents[4] / "go" / "worker" / "declarative" / "testdata" / "release"
 )
 
+# The chart's default for apiserver.declarative.releasesDir. `--reuse-values`
+# never merges a chart default added after the release was installed, so a
+# long-lived cluster would render this value empty and the chart would refuse it.
+_RELEASES_DIR = "/etc/michelangelo/declarative/releases"
+
 _CONFIGMAP = "declarative-release"
 _JOB = "declarative-release-upload"
 _JOB_TIMEOUT_SECONDS = 300
@@ -82,6 +87,8 @@ def declarative_helm_args(enabled: bool, workdir: Path) -> list[str]:
         "apiserver.declarative.enabled=true",
         "--set",
         f"apiserver.declarative.defaultInterpreter={RELEASE_VERSION}",
+        "--set",
+        f"apiserver.declarative.releasesDir={_RELEASES_DIR}",
         "--set-file",
         f"apiserver.declarative.releases.{escaped}={workdir / yaml_name}",
     ]
