@@ -88,6 +88,38 @@ Run locally:
 python my_pipeline.py
 ```
 
+### Handling workflow failures
+
+Use `@uniflow.workflow(on_failure=handle_failure)` to recover from an error or
+explicitly rethrow it:
+
+```python
+def handle_failure(failure):
+    if failure.details.get("exception_type") == "NotFound":
+        return "skipped"
+    failure.rethrow()
+
+@uniflow.workflow(on_failure=handle_failure)
+def run_pipeline(name: str) -> str:
+    return sensor_pipeline_run(name)
+```
+
+The callback runs on ordinary execution failures (not startup errors or worker
+cancellation). It handles errors escaping the workflow entry point, not
+individual expressions inside it. Its return value becomes the workflow result,
+including `None` if it returns nothing. An exception from the handler propagates
+instead; `failure.rethrow()` raises the original error. The handler can inspect
+`message`, `reason` (the Python exception class locally or a
+backend error code remotely), `details` (including `exception_type` when
+supplied), and `backtrace`. Plain Starlark errors might not have a reason or
+exception type.
+Local runs execute the callback in Python. Remote builds require a backend that
+can lower it to Starlark; the OSS SDK does not provide `std.catch` and rejects
+remote builds with `on_failure` if no backend is configured. Workflows without
+`on_failure` are unchanged. Backend integrations can attach a `FailureLowering`
+using `michelangelo.uniflow.core.failure.bind_workflow_failure_backend` without
+exposing backend configuration in the workflow decorator.
+
 Want to use Spark instead of Ray? Just swap the task config:
 
 ```python
