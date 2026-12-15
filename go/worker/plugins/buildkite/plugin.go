@@ -30,11 +30,6 @@ type waitOptions struct {
 	cancelOnTimeout bool
 }
 
-type invokeOptions struct {
-	waitOptions
-	displayName string
-}
-
 // triggerBuild submits once and returns the current snapshot without waiting.
 func triggerBuild(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	req, err := unpackTrigger("trigger_build", args, kwargs, nil)
@@ -64,17 +59,13 @@ func waitForBuild(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, 
 // invokeBuild submits once, then waits for passed within the timeout/poll budget.
 // Unlike triggerBuild, terminal failure returns an error; timeout or workflow
 // cancellation also requests best-effort cancellation of the submitted build.
-func invokeBuild(t *starlark.Thread, builtin *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (result starlark.Value, err error) {
-	options := invokeOptions{waitOptions: waitOptions{defaultTimeoutSeconds, defaultPollInterval, true}}
+func invokeBuild(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	options := waitOptions{defaultTimeoutSeconds, defaultPollInterval, true}
 	req, err := unpackTrigger("invoke_build", args, kwargs, &options)
 	if err != nil {
 		return nil, argumentError(service.GetContext(t), err)
 	}
 	ctx := service.GetContext(t)
-	status := builtin.Receiver().(*Module).startBuildProgress(ctx, req.Pipeline, options.displayName)
-	submitted := false
-	defer func() { status.finish(ctx, submitted, err) }()
-
 	// A canceled parent must not discard an in-flight submission's build
 	// number. Finish the bounded, non-retried POST, then let the canceled
 	// wait context request cleanup for the acknowledged build.
@@ -85,14 +76,9 @@ func invokeBuild(t *starlark.Thread, builtin *starlark.Builtin, args starlark.Tu
 	if err := workflow.ExecuteActivity(callCtx, buildkite.Activities.TriggerBuildkiteBuild, req).Get(callCtx, &build); err != nil {
 		return nil, err
 	}
-	submitted = true
-	if build.WebURL != "" {
-		status.Log = build.WebURL
-		status.report(ctx)
-	}
 	return waitForBuildRequest(ctx, buildkite.GetBuildRequest{
 		Pipeline: req.Pipeline, BuildNumber: build.Number,
-	}, options.waitOptions)
+	}, options)
 }
 
 func cancelBuild(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -103,7 +89,7 @@ func cancelBuild(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, k
 	return executeBuild(singleCallContext(service.GetContext(t)), buildkite.Activities.CancelBuildkiteBuild, buildkite.CancelBuildRequest(req))
 }
 
-func unpackTrigger(name string, args starlark.Tuple, kwargs []starlark.Tuple, options *invokeOptions) (buildkite.TriggerBuildRequest, error) {
+func unpackTrigger(name string, args starlark.Tuple, kwargs []starlark.Tuple, options *waitOptions) (buildkite.TriggerBuildRequest, error) {
 	req := buildkite.TriggerBuildRequest{Branch: "main", Commit: "HEAD"}
 	var env, metadata starlark.Value = starlark.None, starlark.None
 	parameters := []interface{}{
@@ -115,9 +101,12 @@ func unpackTrigger(name string, args starlark.Tuple, kwargs []starlark.Tuple, op
 		"metadata?", &metadata,
 	}
 	if options != nil {
+		// This label is only used by workers that report Buildkite progress.
+		// The standalone plugin accepts it without sending it to Buildkite.
+		var displayName string
 		parameters = append(parameters,
 			"timeout_seconds?", &options.timeoutSeconds, "poll_interval?", &options.pollInterval,
-			"display_name??", &options.displayName)
+			"display_name??", &displayName)
 	}
 	if err := starlark.UnpackArgs(name, args, kwargs, parameters...); err != nil {
 		return req, err
@@ -152,10 +141,7 @@ func unpackTrigger(name string, args starlark.Tuple, kwargs []starlark.Tuple, op
 	if err := req.Validate(); err != nil {
 		return req, err
 	}
-	if options != nil {
-		return req, options.waitOptions.validate()
-	}
-	return req, nil
+	return req, options.validate()
 }
 
 func unpackBuild(name string, args starlark.Tuple, kwargs []starlark.Tuple, options *waitOptions) (buildkite.GetBuildRequest, error) {

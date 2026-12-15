@@ -31,10 +31,7 @@ var (
 type plugin struct{}
 
 // Module contains the workflow-safe Buildkite operations.
-type Module struct {
-	// Allocated per workflow; labels are reserved before yielding to an activity.
-	progressLabels map[string]struct{}
-}
+type Module struct{}
 
 // ID returns the stable module ID.
 func (*plugin) ID() string { return pluginID }
@@ -51,7 +48,7 @@ func (*Module) String() string { return pluginID }
 // Type returns the module type.
 func (*Module) Type() string { return pluginID }
 
-// Freeze is a no-op: the module exposes no mutable Starlark values.
+// Freeze is a no-op: the module has no mutable state.
 func (*Module) Freeze() {}
 
 // Truth makes a loaded module truthy.
