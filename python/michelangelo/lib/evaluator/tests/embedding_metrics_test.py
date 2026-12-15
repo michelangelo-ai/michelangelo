@@ -814,6 +814,29 @@ class EmbeddingInputTest(unittest.TestCase):
             ):
                 metric.update(torch.ones(4, 0))
 
+    def test_numpy_matrix_matches_tensor(self) -> None:
+        """A 2-D NumPy array scores like the same tensor, not as scalars."""
+        x = np.random.default_rng(0).normal(size=(200, 6))
+        for metric_type in (
+            EmbeddingCosineSimilarity,
+            EmbeddingDeadDimensions,
+            EmbeddingEffectiveRank,
+            EmbeddingHubness,
+            EmbeddingNorm,
+            EmbeddingNullRate,
+            EmbeddingSilhouette,
+            EmbeddingUniformity,
+            EmbeddingZeroRate,
+        ):
+            with self.subTest(metric=metric_type.__name__):
+                self.assertAlmostEqual(
+                    _score(metric_type(), x),
+                    _score(metric_type(), torch.from_numpy(x)),
+                    places=5,
+                )
+        self.assertGreater(_score(EmbeddingEffectiveRank(), x), 5.0)
+        self.assertEqual(embedding.check_embedding_column(x), 0)
+
     def test_reset_forgets_the_dimension(self) -> None:
         """Reset forgets the dimension."""
         metric = EmbeddingNorm()
