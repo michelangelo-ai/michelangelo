@@ -470,18 +470,17 @@ def task(
 
 
 def workflow(
-    on_failure: Optional[Callable[[WorkflowFailure], object]] = None,
+    on_failure: Optional[Callable[[WorkflowFailure], R]] = None,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Decorator for defining a Uniflow workflow.
 
-    Marks a function as a workflow entry point. When provided, on_failure is
-    called after an execution error; the original error is always re-raised.
-    The callback's return value is ignored: this is a notification or cleanup
-    hook, not a mechanism for recovering a failed workflow.
+    Marks a function as a workflow entry point. When provided, on_failure
+    receives execution errors and its return value becomes the workflow result.
+    To fail the workflow instead, the handler can call failure.rethrow().
     Remote execution requires a failure-lowering backend at build time.
 
     Args:
-        on_failure: Callback receiving the workflow failure after execution fails.
+        on_failure: Callback that recovers from or rethrows a workflow failure.
 
     Returns:
         A decorator that marks a function as a workflow.
@@ -555,18 +554,15 @@ def workflow(
             try:
                 return fn(*args, **kwargs)
             except Exception as error:
-                try:
-                    on_failure(
-                        WorkflowFailure(
-                            message=str(error),
-                            reason=type(error).__name__,
-                            details={"exception_type": type(error).__name__},
-                            backtrace=traceback.format_exc(),
-                        )
+                return on_failure(
+                    WorkflowFailure(
+                        message=str(error),
+                        reason=type(error).__name__,
+                        details={"exception_type": type(error).__name__},
+                        backtrace=traceback.format_exc(),
+                        _exception=error,
                     )
-                except Exception:
-                    log.exception("workflow failure handler failed")
-                raise
+                )
 
         fn._uf_workflow = True  # type: ignore[attr-defined]
         wrapper._uf_on_failure = on_failure

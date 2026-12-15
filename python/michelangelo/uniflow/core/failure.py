@@ -1,7 +1,7 @@
 """Failure values and backend extension for workflow failure handlers."""
 
-from dataclasses import dataclass
-from typing import Callable, TypeVar
+from dataclasses import dataclass, field
+from typing import Callable, NoReturn, Optional, TypeVar
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,14 @@ class WorkflowFailure:
     reason: str
     details: dict[str, str]
     backtrace: str
+
+    _exception: Optional[Exception] = field(default=None, repr=False, compare=False)
+
+    def rethrow(self) -> NoReturn:
+        """Re-raise the original local exception when recovery is not wanted."""
+        if self._exception is None:
+            raise RuntimeError("no original exception is available to rethrow")
+        raise self._exception
 
 
 @dataclass(frozen=True)

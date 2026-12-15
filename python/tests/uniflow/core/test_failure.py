@@ -110,22 +110,77 @@ class TestWorkflowFailure(unittest.TestCase):
 
     def test_local_run_uses_python_handler_without_remote_backend(self):
         """Local execution should not require a Starlark failure backend."""
-        with (
-            patch.dict(os.environ),
-            self.assertRaisesRegex(ZeroDivisionError, "division by zero"),
-        ):
+        with patch.dict(os.environ):
             _local_run(failing_local_workflow)
+        self.assertEqual(failing_local_workflow(), "ZeroDivisionError")
 
-    def test_on_failure_receives_classified_failure_and_reraises(self) -> None:
-        """Returning a fallback from the handler must not recover the workflow."""
+    def test_on_failure_returns_fallback_and_classified_failure(self) -> None:
+        """A handler can recover with a result matching the workflow return type."""
         failures: list[WorkflowFailure] = []
         source_error = ValueError("source failed")
 
-        def report_failure(failure: WorkflowFailure) -> str:
+        def handle_failure(failure: WorkflowFailure) -> str:
             failures.append(failure)
             return "fallback"
 
-        @workflow(on_failure=report_failure)
+        @workflow(on_failure=handle_failure)
+        def failing_workflow() -> str:
+            raise source_error
+
+        self.assertEqual(failing_workflow(), "fallback")
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures[0].reason, "ValueError")
+        self.assertEqual(failures[0].details, {"exception_type": "ValueError"})
+        self.assertIn("source failed", failures[0].backtrace)
+
+    def test_on_failure_can_rethrow_original_error(self) -> None:
+        """The handler alone decides whether to propagate the original error."""
+        source_error = ValueError("source failed")
+
+        def rethrow_failure(failure: WorkflowFailure) -> str:
+            failure.rethrow()
+
+        @workflow(on_failure=rethrow_failure)
+        def failing_workflow() -> str:
+            raise source_error
+
+        with self.assertRaisesRegex(ValueError, "source failed") as caught:
+            failing_workflow()
+
+        self.assertIs(caught.exception, source_error)
+
+    def test_on_failure_propagates_handler_errors(self) -> None:
+        """A handler can raise a different error just like a catch block."""
+        source_error = ValueError("source failed")
+
+        def failing_handler(_failure: WorkflowFailure) -> None:
+            raise RuntimeError("handler failed")
+
+        @workflow(on_failure=failing_handler)
+        def failing_workflow() -> None:
+            raise source_error
+
+        with self.assertRaisesRegex(RuntimeError, "handler failed") as caught:
+            failing_workflow()
+
+        self.assertIs(caught.exception.__context__, source_error)
+
+    def test_on_failure_without_fallback_returns_none(self) -> None:
+        """A notification-only callback handles the error with a None result."""
+        failures: list[WorkflowFailure] = []
+
+        @workflow(on_failure=failures.append)
+        def failing_workflow() -> None:
+            raise ValueError("source failed")
+
+        self.assertIsNone(failing_workflow())
+        self.assertEqual(len(failures), 1)
+
+    def test_workflows_without_handler_still_propagate_errors(self) -> None:
+        """Workflows without an on_failure handler keep their original behavior."""
+        source_error = ValueError("source failed")
+
+        @workflow()
         def failing_workflow() -> None:
             raise source_error
 
@@ -133,26 +188,13 @@ class TestWorkflowFailure(unittest.TestCase):
             failing_workflow()
 
         self.assertIs(caught.exception, source_error)
-        self.assertEqual(len(failures), 1)
-        self.assertEqual(failures[0].reason, "ValueError")
-        self.assertEqual(failures[0].details, {"exception_type": "ValueError"})
-        self.assertIn("source failed", failures[0].backtrace)
 
-    def test_on_failure_preserves_original_if_handler_fails(self):
-        """A failed reporter must not replace the workflow error."""
+    def test_rethrow_requires_original_exception(self) -> None:
+        """Manually created failure values cannot rethrow an unknown error."""
+        failure = WorkflowFailure("failed", "unknown", {}, "")
 
-        def failing_handler(_failure):
-            raise RuntimeError("handler failed")
-
-        @workflow(on_failure=failing_handler)
-        def failing_workflow():
-            raise ValueError("source failed")
-
-        with (
-            self.assertLogs("michelangelo.uniflow.core.decorator", level="ERROR"),
-            self.assertRaisesRegex(ValueError, "source failed"),
-        ):
-            failing_workflow()
+        with self.assertRaisesRegex(RuntimeError, "no original exception"):
+            failure.rethrow()
 
     def test_on_failure_is_not_called_after_success(self):
         """Successful workflows do not invoke the failure handler."""
