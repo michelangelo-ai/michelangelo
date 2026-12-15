@@ -40,7 +40,7 @@ import sys
 import threading
 import traceback
 from functools import update_wrapper, wraps
-from typing import Callable, Generic, Optional, TypeVar
+from typing import Callable, Generic, Optional, TypeVar, overload
 
 import fsspec
 
@@ -467,6 +467,16 @@ def task(
         return task_fn
 
     return decorator
+
+
+@overload
+def workflow(on_failure: None = None) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
+
+
+@overload
+def workflow(
+    on_failure: Optional[Callable[[WorkflowFailure], R]],
+) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
 
 
 def workflow(

@@ -105,9 +105,10 @@ def run_pipeline(name: str) -> str:
 ```
 
 The callback runs on ordinary execution failures (not startup errors or worker
-cancellation). Its return value becomes the workflow result, including `None`
-if it returns nothing. An exception from the handler propagates instead;
-`failure.rethrow()` raises the original error. The handler can inspect
+cancellation). It handles errors escaping the workflow entry point, not
+individual expressions inside it. Its return value becomes the workflow result,
+including `None` if it returns nothing. An exception from the handler propagates
+instead; `failure.rethrow()` raises the original error. The handler can inspect
 `message`, `reason` (the Python exception class locally or a
 backend error code remotely), `details` (including `exception_type` when
 supplied), and `backtrace`. Plain Starlark errors might not have a reason or
