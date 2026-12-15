@@ -122,6 +122,10 @@ vllm = ["accelerate", "datasets", "numpy", "pandas", "pyarrow", "ray", "s3fs", "
 mactl = []
 # `ray` is needed by the evaluator workflow task (michelangelo.workflow.tasks.evaluator),
 # which distributes per-segment metrics; michelangelo.lib.evaluator alone does not need it.
+# `evaluator-lib` is the library alone, for notebooks and scripts: metrics, gating and
+# reports, no Ray. scikit-learn is for EmbeddingSilhouette. Embedding projections
+# (umap-learn, matplotlib) need the full `evaluator` extra.
+evaluator-lib = ["torch", "torchmetrics", "numpy", "pandas", "scikit-learn"]
 evaluator = ["torch", "torchmetrics", "numpy", "pandas", "ray", "pyarrow", "scikit-learn", "umap-learn", "matplotlib", "importlib-resources"]
 trainer = ["ray", "torch", "pytorch_lightning", "transformers", "numpy"]
 model-manager = ["torch", "numpy", "pytorch_lightning", "onnx", "onnxruntime", "onnxscript", "jinja2"]
