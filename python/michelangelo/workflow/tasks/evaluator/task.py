@@ -312,7 +312,7 @@ def _evaluate_segment(
         A one-row DataFrame of metric values, the segment's column values, and
         its row count under :data:`_ROW_COUNT_COLUMN`.
     """
-    results = evaluator.evaluate(group_df)
+    results = evaluator.evaluate(group_df, include_scoring_details=True)
 
     # Every row in the group shares the segment's values, so the first row is
     # representative.
@@ -499,7 +499,7 @@ def _evaluate_segmented(
     if config.enable_global_segment_evaluation:
         global_df = ray_dataset.to_pandas()
         _logger.info("Aggregate row over %d rows", len(global_df))
-        global_results = evaluator.evaluate(global_df)
+        global_results = evaluator.evaluate(global_df, include_scoring_details=True)
         if config.sanity_checks:
             # Snapshot the metrics before segment columns are stamped in below,
             # and lead with the aggregate so it heads any failure list.
@@ -543,7 +543,7 @@ def _evaluate_whole(
     df = ray_dataset.to_pandas()
     _logger.info("Computing metrics over %d rows (no segmentation)", len(df))
 
-    results = evaluator.evaluate(df)
+    results = evaluator.evaluate(df, include_scoring_details=True)
     # Without segmentation the whole-dataset result is the aggregate, and the
     # only scope there is to gate on.
     scopes = [(GLOBAL_SCOPE, dict(results))] if config.sanity_checks else []

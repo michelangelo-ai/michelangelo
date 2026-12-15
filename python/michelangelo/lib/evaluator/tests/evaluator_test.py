@@ -272,7 +272,7 @@ class EvaluateTest(TestCase):
         self.assertAlmostEqual(results["emb_cosine_mean"], 1.0, places=5)
 
     def test_embedding_metrics_report_rows_scored_and_dim(self):
-        """Each embedding metric's scored rows and dimension get their own keys."""
+        """Scored rows and dimension are returned only when asked for."""
         config = EvaluatorConfig(
             metrics=[
                 MetricConfig(
@@ -295,7 +295,11 @@ class EvaluateTest(TestCase):
             {"embedding": embeddings, "user_id": [f"u{i}" for i in range(51)]}
         )
 
-        results = TorchMetricEvaluator(config).evaluate(data)
+        evaluator = TorchMetricEvaluator(config)
+        self.assertEqual(
+            sorted(evaluator.evaluate(data)), ["emb_cosine_mean", "emb_cosine_p50"]
+        )
+        results = evaluator.evaluate(data, include_scoring_details=True)
 
         self.assertEqual(results["_scored_rows/emb_cosine_mean"], 50)
         self.assertEqual(results["_scored_rows/emb_cosine_p50"], 20)
@@ -608,3 +612,24 @@ class ColumnIntrospectionTest(TestCase):
             "sample_weight_col:missing_weight",
         ):
             self.assertIn(expected, message)
+
+    def test_scoring_details_only_when_asked(self):
+        """compute() returns an embedding metric's scored rows only on request."""
+        evaluator = TorchMetricEvaluator(
+            {
+                "metrics": [
+                    {
+                        "name": "norm",
+                        "metric": "michelangelo.lib.evaluator.embedding_metrics."
+                        "EmbeddingNorm",
+                        "columns": {"prediction_col": "emb", "target_col": "label"},
+                    }
+                ]
+            }
+        )
+        collection = next(iter(evaluator.collections.values()))
+        collection["norm"].update(torch.ones(3, 2))
+        self.assertEqual(sorted(evaluator.compute()), ["norm"])
+        details = evaluator.compute(include_scoring_details=True)
+        self.assertEqual(details["_scored_rows/norm"], 3)
+        self.assertEqual(details["_scored_dim/norm"], 2)
