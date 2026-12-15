@@ -198,6 +198,49 @@ class EvaluateTest(TestCase):
         results = TorchMetricEvaluator(config).evaluate(_DF)
         self.assertAlmostEqual(results["mean_pred"], 0.525, places=5)
 
+    def test_prediction_only_metrics_need_no_target_col(self):
+        """Aggregation and embedding metrics run without a target_col."""
+        df = pd.DataFrame(
+            {"pred": [0.1, 0.4, 0.6, 1.0], "emb": [[1.0, 0.0], [0.0, 1.0]] * 2}
+        )
+        evaluator = TorchMetricEvaluator(
+            {
+                "metrics": [
+                    {
+                        "name": "mean_pred",
+                        "metric": "torchmetrics.aggregation.MeanMetric",
+                        "columns": {"prediction_col": "pred"},
+                    },
+                    {
+                        "name": "norm",
+                        "metric": "michelangelo.lib.evaluator.embedding_metrics."
+                        "EmbeddingNorm",
+                        "columns": {"prediction_col": "emb"},
+                    },
+                ]
+            }
+        )
+        self.assertEqual(evaluator.get_required_columns(), {"pred", "emb"})
+        evaluator.validate_dataset(df)
+        results = evaluator.evaluate(df)
+        self.assertAlmostEqual(results["mean_pred"], 0.525, places=5)
+        self.assertAlmostEqual(results["norm"], 1.0, places=5)
+
+    def test_label_metric_without_target_col_raises(self):
+        """A metric that compares against a label still needs target_col."""
+        with self.assertRaisesRegex(ConfigurationError, r"\['auroc'\].*target_col"):
+            TorchMetricEvaluator(
+                {
+                    "metrics": [
+                        {
+                            "name": "auroc",
+                            "metric": "torchmetrics.classification.BinaryAUROC",
+                            "columns": {"prediction_col": "pred"},
+                        }
+                    ]
+                }
+            )
+
     def test_embedding_metric_gets_predictions_only(self):
         """An embedding metric is updated without a target.
 

@@ -321,7 +321,7 @@ def chart_pairs(
     binary_pairs: dict[tuple[str, str, str | None], list[str]] = {}
     regression_pairs: dict[tuple[str, str, str | None], list[str]] = {}
     for metric in config.metrics:
-        if metric.columns is None:
+        if metric.columns is None or metric.columns.target_col is None:
             continue
         key = (
             metric.columns.prediction_col,

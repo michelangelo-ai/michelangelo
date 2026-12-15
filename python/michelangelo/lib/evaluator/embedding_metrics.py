@@ -12,19 +12,16 @@ such a column usable, and every geometry metric would be invalid on it. Rows
 with no embedding at all are skipped by the geometry metrics and counted by
 ``EmbeddingNullRate``.
 
-``columns.target_col`` is still required by the config schema. The metric never
-reads it, but the evaluator still loads it from the dataset (without a
-``data_preprocessor`` it is part of the parquet column projection), so point it
-at a cheap, narrow column such as a small ID or label column, not a wide one
-like another embedding. The optional ``columns.index_col`` names the row's
-entity ID, which the sampled metrics below draw their sample by:
+``columns.target_col`` is not needed: the metrics never read a target, so leave
+it out and the evaluator does not load one. The optional ``columns.index_col``
+names the row's entity ID, which the sampled metrics below draw their sample
+by:
 
     - name: user_emb_cosine_p95
       metric: michelangelo.lib.evaluator.embedding_metrics.EmbeddingCosineSimilarity
       params: {stat: p95}
       columns:
         prediction_col: user_embedding
-        target_col: user_id   # required by schema; loaded but not read
         index_col: user_id    # optional; the sample is drawn by user_id
 
 ``EmbeddingCosineSimilarity`` and ``EmbeddingNorm`` take a ``stat``: ``mean``,

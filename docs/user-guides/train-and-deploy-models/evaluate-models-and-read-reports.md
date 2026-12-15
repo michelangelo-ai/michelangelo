@@ -110,13 +110,11 @@ MetricConfig(
     name="user_emb_cosine_mean",
     metric="michelangelo.lib.evaluator.embedding_metrics.EmbeddingCosineSimilarity",
     params={"stat": "mean"},
-    columns=ColumnMapping(prediction_col="user_embedding", target_col="user_id"),
+    columns=ColumnMapping(prediction_col="user_embedding"),
 )
 ```
 
-:::note target_col is still required
-These metrics never read the target, but `ColumnMapping` requires `target_col` and the evaluator still loads that column. Point it at a small, cheap column such as an id, not at another embedding.
-:::
+These metrics never read a target, so `target_col` can be left out and no target column is loaded.
 
 ### Segments
 

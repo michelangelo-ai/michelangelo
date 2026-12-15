@@ -80,7 +80,7 @@ def load_config_from_dict(config_dict: dict[str, Any]) -> EvaluatorConfig:
             col_dict = metric_dict["columns"]
             columns = ColumnMapping(
                 prediction_col=col_dict["prediction_col"],
-                target_col=col_dict["target_col"],
+                target_col=col_dict.get("target_col"),
                 index_col=col_dict.get("index_col"),
                 sample_weight_col=col_dict.get("sample_weight_col"),
                 extra_cols=col_dict.get("extra_cols"),
