@@ -101,8 +101,12 @@ func unpackTrigger(name string, args starlark.Tuple, kwargs []starlark.Tuple, op
 		"metadata?", &metadata,
 	}
 	if options != nil {
+		// This label is only used by workers that report Buildkite progress.
+		// The standalone plugin accepts it without sending it to Buildkite.
+		var displayName string
 		parameters = append(parameters,
-			"timeout_seconds?", &options.timeoutSeconds, "poll_interval?", &options.pollInterval)
+			"timeout_seconds?", &options.timeoutSeconds, "poll_interval?", &options.pollInterval,
+			"display_name??", &displayName)
 	}
 	if err := starlark.UnpackArgs(name, args, kwargs, parameters...); err != nil {
 		return req, err

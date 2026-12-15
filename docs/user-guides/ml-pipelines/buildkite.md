@@ -175,8 +175,14 @@ submission payloads. Configure job secrets on the owning pipeline instead.
 | `trigger_build(pipeline, branch="main", commit="HEAD", message="", env=None, metadata=None)` | Submit once and return the current snapshot, without waiting. |
 | `get_build(pipeline, build_number)` | Return one snapshot, even if the build failed. |
 | `wait_for_build(pipeline, build_number, timeout_seconds=3600, poll_interval=30, cancel_on_timeout=True)` | Poll until `passed`; fail on a terminal failure or an unknown state. **By default, timeout/interruption requests cancellation**, even for an externally submitted build. Set `cancel_on_timeout=False` to observe without canceling. |
-| `invoke_build(pipeline, branch="main", commit="HEAD", message="", env=None, metadata=None, timeout_seconds=3600, poll_interval=30)` | Validate options, submit once, then wait with cleanup enabled for its submitted build. The wait budget starts after submission. |
+| `invoke_build(pipeline, branch="main", commit="HEAD", message="", env=None, metadata=None, timeout_seconds=3600, poll_interval=30, display_name=None)` | Validate options, submit once, then wait with cleanup enabled for its submitted build. The wait budget starts after submission. |
 | `cancel_build(pipeline, build_number)` | Request cancellation once and return its snapshot. |
+
+`display_name` is an optional string label for workers that report Buildkite
+progress. Local Python and the standalone worker accept it without rendering
+Buildkite progress, and it is never sent to Buildkite. Unset, `None`, or blank
+uses the worker's default label where progress is reported. Omit the argument
+entirely when targeting an older worker that does not support it.
 
 Every snapshot has exactly these JSON-compatible fields:
 
