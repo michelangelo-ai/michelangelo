@@ -5,8 +5,10 @@ from argparse import ArgumentParser
 from inspect import Parameter, Signature
 from logging import getLogger
 from types import MethodType
+from typing import Optional
 
 from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.message import Message
 from grpc import Channel, RpcError, StatusCode
 
 import michelangelo.cli.mactl.crd as crd_module
@@ -18,6 +20,22 @@ from michelangelo.cli.mactl.grpc_tools import (
 from michelangelo.cli.mactl.utils import get_user_name
 
 _LOG = getLogger(__name__)
+
+
+def _trigger_map_field(manifest: Message, trigger_type: str) -> Optional[str]:
+    """Return the name of the manifest field that maps trigger names to triggers.
+
+    The field is found by its type, a map whose values are ``trigger_type``
+    messages, because its name is not the same in every API version.
+    """
+    for field in manifest.DESCRIPTOR.fields:
+        entry = field.message_type
+        if entry is None or not entry.GetOptions().map_entry:
+            continue
+        value_type = entry.fields_by_name["value"].message_type
+        if value_type is not None and value_type.full_name == trigger_type:
+            return field.name
+    return None
 
 
 def add_function_signature(crd: crd_module.CRD) -> None:
@@ -96,6 +114,10 @@ def generate_create(crd: crd_module.CRD, channel: Channel, parser: ArgumentParse
 
     Creates a TriggerRun CR by fetching the pipeline and extracting
     the trigger configuration from its triggerMap.
+
+    The pipeline is read from the API version that serves this TriggerRun
+    service. A server can serve more than one version, and the trigger of one
+    version does not always parse as the trigger of another.
     """
     _LOG.info("Generating create function for TriggerRun")
 
@@ -119,9 +141,12 @@ def generate_create(crd: crd_module.CRD, channel: Channel, parser: ArgumentParse
             f"trigger={trigger_name}, namespace={namespace}"
         )
 
-        # Get pipeline using gRPC directly
-        _LOG.info("Fetching pipeline via gRPC")
-        pipeline_service = "michelangelo.api.v2.PipelineService"
+        # Get pipeline using gRPC directly, from the same API version as the
+        # TriggerRun service, so that the trigger copied into the request is
+        # the message type the request expects.
+        api_package = crd.full_name.rpartition(".")[0]
+        pipeline_service = f"{api_package}.PipelineService"
+        _LOG.info("Fetching pipeline via gRPC from %s", pipeline_service)
         pipeline_methods, pipeline_pool = get_methods_from_service(
             channel, pipeline_service, _self.metadata
         )
@@ -169,10 +194,12 @@ def generate_create(crd: crd_module.CRD, channel: Channel, parser: ArgumentParse
             raise ValueError(
                 f"Pipeline '{pipeline_name}' does not have any triggers configured"
             )
-        manifest_dict = MessageToDict(
-            pipeline.spec.manifest, preserving_proto_field_name=True
+        manifest = pipeline.spec.manifest
+        trigger_map_field = _trigger_map_field(manifest, f"{api_package}.Trigger")
+        manifest_dict = MessageToDict(manifest, preserving_proto_field_name=True)
+        trigger_map = (
+            manifest_dict.get(trigger_map_field, {}) if trigger_map_field else {}
         )
-        trigger_map = manifest_dict.get("trigger_map", {})
         if not trigger_map:
             raise ValueError(
                 f"Pipeline '{pipeline_name}' does not have any triggers configured"
