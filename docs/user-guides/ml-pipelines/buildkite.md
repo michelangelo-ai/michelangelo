@@ -178,11 +178,14 @@ submission payloads. Configure job secrets on the owning pipeline instead.
 | `invoke_build(pipeline, branch="main", commit="HEAD", message="", env=None, metadata=None, timeout_seconds=3600, poll_interval=30, display_name=None)` | Validate options, submit once, then wait with cleanup enabled for its submitted build. The wait budget starts after submission. |
 | `cancel_build(pipeline, build_number)` | Request cancellation once and return its snapshot. |
 
-`display_name` is an optional string label for workers that report Buildkite
-progress. Local Python and the standalone worker accept it without rendering
-Buildkite progress, and it is never sent to Buildkite. Unset, `None`, or blank
-uses the worker's default label where progress is reported. Omit the argument
-entirely when targeting an older worker that does not support it.
+For a remote `invoke_build`, Studio's **Steps** view shows the Buildkite
+invocation's status and, once available, a link to the build. Set
+`display_name="Verify model artifacts"` for a custom title; omission, `None`,
+and blank strings use `Buildkite: <pipeline>`. Repeated titles in a run receive
+a numeric suffix. Titles are capped at 128 UTF-8 bytes, including the suffix.
+The card is informational, not a resume target. Local Python does not render
+a card, and the label is never sent to Buildkite. Omit the argument entirely
+when targeting an older worker that does not support it.
 
 Every snapshot has exactly these JSON-compatible fields:
 

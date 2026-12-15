@@ -3180,6 +3180,41 @@ func TestGetWorkflowUrl(t *testing.T) {
 	}
 }
 
+func TestBuildkiteProgressDoesNotChangeWorkflowOutcome(t *testing.T) {
+	client := workflowclientMock.NewMockWorkflowClient(gomock.NewController(t))
+	client.EXPECT().GetWorkflowExecutionInfo(gomock.Any(), "workflow", "run").Return(
+		&clientInterfaces.WorkflowExecutionInfo{Status: clientInterfaces.WorkflowExecutionStatusCompleted}, nil)
+	client.EXPECT().QueryWorkflow(gomock.Any(), "workflow", "run", "task_progress", gomock.Any()).SetArg(4, []string{
+		`{"task_name":"buildkite-invoke-build/1","task_path":"buildkite-invoke-build/1","task_display_name":"train","task_state":"RUNNING"}`,
+		`{"task_name":"train","task_path":"tasks/train","task_state":"SUCCEEDED"}`,
+		`{"task_name":"buildkite-invoke-build/1","task_path":"buildkite-invoke-build/1","task_display_name":"train","task_state":"FAILED","task_log":"https://buildkite.com/example/verify/builds/17","task_message":"Buildkite build did not pass"}`,
+		`{"task_name":"buildkite-invoke-build/2","task_path":"buildkite-invoke-build/2","task_display_name":"train (2)","task_state":"SUCCEEDED","task_log":"https://buildkite.com/example/verify/builds/18"}`,
+	})
+	actor := NewExecuteWorkflowActor(zaptest.NewLogger(t), client, nil, nil, nil)
+	run := &v2.PipelineRun{Status: v2.PipelineRunStatus{WorkflowId: "workflow", WorkflowRunId: "run"}}
+	condition, err := actor.Run(context.Background(), run, nil)
+	require.NoError(t, err)
+	require.Equal(t, apipb.CONDITION_STATUS_TRUE, condition.Status)
+	parent := pipelinerunutils.GetStep(run, pipelinerunutils.ExecuteWorkflowStepName)
+	require.Equal(t, v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED, parent.State)
+	require.Len(t, parent.SubSteps, 3)
+
+	failed, task, succeeded := parent.SubSteps[0], parent.SubSteps[1], parent.SubSteps[2]
+	require.Equal(t, "tasks/train", task.Name)
+	require.Equal(t, "train", task.DisplayName) // Legacy progress still falls back to the task name.
+	require.Equal(t, v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED, task.State)
+	require.Equal(t, "train", failed.DisplayName)
+	require.Equal(t, "train (2)", succeeded.DisplayName)
+	require.NotEqual(t, failed.Name, succeeded.Name)
+	require.Equal(t, v2.PIPELINE_RUN_STEP_STATE_FAILED, failed.State)
+	require.Equal(t, "Buildkite build did not pass", failed.Message)
+	require.Equal(t, v2.PIPELINE_RUN_STEP_STATE_SUCCEEDED, succeeded.State)
+	require.Contains(t, failed.LogUrl, "/builds/17")
+	require.Contains(t, succeeded.LogUrl, "/builds/18")
+	require.Nil(t, failed.StepCachedOutputs)
+	require.Empty(t, failed.ActivityId)
+}
+
 func TestGetStepInfoFromTaskProgressInput(t *testing.T) {
 	testCases := []struct {
 		name          string

@@ -28,6 +28,9 @@ export const RESUME_FROM_FIELD = 'spec.resume.resumeFrom';
  */
 const EXECUTE_WORKFLOW_STEP_NAME = 'Execute Workflow';
 
+/** Mirrors the observational step IDs emitted by the Buildkite Go plugin. */
+const BUILDKITE_PROGRESS_STEP_PREFIX = 'buildkite-invoke-build/';
+
 /** Keeps the picker scannable; older runs stay reachable through search. */
 const MAX_SOURCE_RUN_OPTIONS = 25;
 
@@ -207,5 +210,7 @@ function getResumableSteps(run: PipelineRunSummary | undefined): PipelineRunStep
     (step) => step.name === EXECUTE_WORKFLOW_STEP_NAME
   );
 
-  return (executeWorkflowStep?.subSteps ?? []).filter((step) => !!step.displayName);
+  return (executeWorkflowStep?.subSteps ?? []).filter(
+    (step) => !!step.displayName && !step.name?.startsWith(BUILDKITE_PROGRESS_STEP_PREFIX)
+  );
 }

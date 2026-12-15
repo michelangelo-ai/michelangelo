@@ -585,6 +585,11 @@ describe('CreatePipelineRunForm', () => {
               state: PipelineRunStepState.FAILED,
               subSteps: [
                 {
+                  name: 'buildkite-invoke-build/1',
+                  displayName: 'Verify Buildkite artifacts',
+                  state: PipelineRunStepState.FAILED,
+                },
+                {
                   name: 'tasks/feature_gen',
                   displayName: 'feature_gen',
                   state: PipelineRunStepState.FAILED,
@@ -672,8 +677,9 @@ describe('CreatePipelineRunForm', () => {
 
       expect(await screen.findByText('feature_gen')).toBeInTheDocument();
       expect(screen.getByText('train_model')).toBeInTheDocument();
-      // Platform stages are not resumable DAG tasks
+      // Platform stages and informational Buildkite cards are not resumable DAG tasks.
       expect(screen.queryByText('Image Build')).not.toBeInTheDocument();
+      expect(screen.queryByText('Verify Buildkite artifacts')).not.toBeInTheDocument();
     });
 
     it('submits resumeFrom using step displayName, not the task path', async () => {

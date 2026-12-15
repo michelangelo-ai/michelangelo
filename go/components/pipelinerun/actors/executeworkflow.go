@@ -60,6 +60,7 @@ const (
 type TaskProgress struct {
 	TaskPath          string   `json:"task_path"`           // full hierarchical path of the task within the workflow execution tree
 	TaskName          string   `json:"task_name"`           // name of task
+	TaskDisplayName   string   `json:"task_display_name"`   // optional presentation label, not used to merge updates
 	TaskLog           string   `json:"task_log"`            // URL or reference to the task's execution logs
 	TaskMessage       string   `json:"task_message"`        // contains status messages, error details, or other information from task execution
 	TaskState         string   `json:"task_state"`          // represents the current execution state (e.g., "running", "succeeded", "failed", "pending")
@@ -991,7 +992,10 @@ func attemptIDAlreadyExists(oldStepInfo *v2.PipelineRunStepInfo, newStepInfo *v2
 func getStepInfoFromTaskProgress(taskProgress *TaskProgress, namespace string) *v2.PipelineRunStepInfo {
 	stepInfo := &v2.PipelineRunStepInfo{}
 	stepInfo.Name = taskProgress.TaskPath
-	stepInfo.DisplayName = taskProgress.TaskName
+	stepInfo.DisplayName = taskProgress.TaskDisplayName
+	if stepInfo.DisplayName == "" {
+		stepInfo.DisplayName = taskProgress.TaskName
+	}
 	stepInfo.LogUrl = taskProgress.TaskLog
 	stepInfo.ActivityId = taskProgress.FirstActivityID
 

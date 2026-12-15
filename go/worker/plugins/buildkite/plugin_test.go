@@ -2,10 +2,13 @@ package buildkite
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cadence-workflow/starlark-worker/service"
 	"github.com/cadence-workflow/starlark-worker/workflow"
@@ -47,6 +50,18 @@ func response(state string) *buildkite.BuildResponse {
 		ID: "build-uuid", Number: 17, Pipeline: "smoke-test", State: state,
 		WebURL: "https://buildkite.com/example/smoke-test/builds/17", Branch: "main", Commit: "HEAD",
 	}
+}
+
+func readProgress(t *testing.T, query interface{ Get(any) error }, err error) []buildProgress {
+	t.Helper()
+	require.NoError(t, err)
+	var events []string
+	require.NoError(t, query.Get(&events))
+	result := make([]buildProgress, len(events))
+	for i, event := range events {
+		require.NoError(t, json.Unmarshal([]byte(event), &result[i]))
+	}
+	return result
 }
 
 func errorDetails(t *testing.T, err error, reason string) string {
@@ -117,6 +132,26 @@ func TestInvokeForwardsAllArgumentsAndPolls(t *testing.T) {
 			got, err := call(t, env, "invoke_build", parameters)
 			require.NoError(t, err)
 			assert.Equal(t, *response("passed"), got)
+			query, err := cad.QueryWorkflow("task_progress")
+			events := readProgress(t, query, err)
+			require.Len(t, events, 3)
+			label := "Buildkite: smoke-test"
+			if test.name == "named" {
+				label = "Verify build"
+			}
+			for _, event := range events {
+				assert.Equal(t, "buildkite-invoke-build/1", event.Name)
+				assert.Equal(t, event.Name, event.Path)
+				assert.Equal(t, label, event.DisplayName)
+				assert.NotEmpty(t, event.StartTime)
+			}
+			assert.Equal(t, "RUNNING", events[0].State)
+			assert.Empty(t, events[0].Log)
+			assert.Equal(t, "RUNNING", events[1].State)
+			assert.Equal(t, got.WebURL, events[1].Log)
+			assert.Equal(t, "SUCCEEDED", events[2].State)
+			assert.Equal(t, got.WebURL, events[2].Log)
+			assert.NotEmpty(t, events[2].EndTime)
 		})
 	}
 }
@@ -160,7 +195,62 @@ func TestSubmitIsNotRetried(t *testing.T) {
 				Return(nil, cadence.NewCustomError(yarpcerrors.CodeUnavailable.String(), "ambiguous mutation"))
 			_, err := call(t, env, operation, parameters)
 			assert.Contains(t, errorDetails(t, err, yarpcerrors.CodeUnavailable.String()), "ambiguous mutation")
+			query, err := cad.QueryWorkflow("task_progress")
+			events := readProgress(t, query, err)
+			if operation == "invoke_build" {
+				require.Len(t, events, 2)
+				assert.Equal(t, "FAILED", events[1].State)
+				assert.Equal(t, "Buildkite submission failed", events[1].Message)
+				assert.Empty(t, events[1].Log)
+			} else {
+				assert.Empty(t, events)
+			}
 		})
+	}
+}
+
+func TestInvokeProgressDistinguishesRepeatedLabels(t *testing.T) {
+	env := newEnvironment(t)
+	cad := env.Cadence.GetTestWorkflowEnvironment()
+	cad.RegisterActivity(buildkite.Activities.TriggerBuildkiteBuild)
+	cad.RegisterActivity(buildkite.Activities.SensorBuildkiteBuild)
+	for _, number := range []int64{17, 18} {
+		build := *response("scheduled")
+		build.Number = number
+		build.WebURL = fmt.Sprintf("https://buildkite.com/example/smoke-test/builds/%d", number)
+		cad.OnActivity(buildkite.Activities.TriggerBuildkiteBuild, mock.Anything, mock.Anything).
+			Once().Return(&build, nil)
+		sensor := cad.OnActivity(buildkite.Activities.SensorBuildkiteBuild, mock.Anything,
+			buildkite.GetBuildRequest{Pipeline: "smoke-test", BuildNumber: number}).Once()
+		if number == 17 {
+			sensor.Return(response("passed"), nil)
+		} else {
+			sensor.Return(nil, cadence.NewCustomError(yarpcerrors.CodeInternal.String(), "terminal build failure"))
+		}
+	}
+	env.Cadence.ExecuteFunction("/test.star", "invoke_twice", nil, nil, nil)
+	assert.Contains(t, errorDetails(t, cad.GetWorkflowError(), yarpcerrors.CodeInternal.String()), "terminal build failure")
+	query, err := cad.QueryWorkflow("task_progress")
+	events := readProgress(t, query, err)
+	require.Len(t, events, 6)
+	assert.NotEqual(t, events[2].Name, events[5].Name)
+	assert.Equal(t, "Verify build", events[2].DisplayName)
+	assert.Equal(t, "Verify build (2)", events[5].DisplayName)
+	assert.Equal(t, "SUCCEEDED", events[2].State)
+	assert.Equal(t, "FAILED", events[5].State)
+	assert.Equal(t, "Buildkite build did not pass", events[5].Message)
+	assert.Equal(t, "https://buildkite.com/example/smoke-test/builds/17", events[2].Log)
+	assert.Equal(t, "https://buildkite.com/example/smoke-test/builds/18", events[5].Log)
+}
+
+func TestProgressLabelsAreBoundedUTF8(t *testing.T) {
+	module := &Module{}
+	label := strings.Repeat("名", maxDisplayNameSize)
+	for _, suffix := range []string{"", " (2)"} {
+		got := module.reserveProgressLabel("smoke-test", label)
+		assert.True(t, utf8.ValidString(got))
+		assert.LessOrEqual(t, len(got), maxDisplayNameSize)
+		assert.True(t, strings.HasSuffix(got, suffix), got)
 	}
 }
 
@@ -288,6 +378,7 @@ func TestInvokeCancellationDuringSubmissionCleansUpAcknowledgedBuild(t *testing.
 		t.Run(backend, func(t *testing.T) {
 			env := newEnvironment(t)
 			var err error
+			var events []buildProgress
 			if backend == "cadence" {
 				cad := env.Cadence.GetTestWorkflowEnvironment()
 				cad.RegisterActivity(buildkite.Activities.TriggerBuildkiteBuild)
@@ -300,6 +391,8 @@ func TestInvokeCancellationDuringSubmissionCleansUpAcknowledgedBuild(t *testing.
 					Once().Return(response("canceling"), nil)
 				cad.RegisterDelayedCallback(cad.CancelWorkflow, time.Second)
 				_, err = call(t, env, "invoke_build", map[string]any{"pipeline": "smoke-test"})
+				query, queryErr := cad.QueryWorkflow("task_progress")
+				events = readProgress(t, query, queryErr)
 			} else {
 				temp := env.Temporal.GetTestWorkflowEnvironment()
 				temp.RegisterActivity(buildkite.Activities.TriggerBuildkiteBuild)
@@ -312,8 +405,14 @@ func TestInvokeCancellationDuringSubmissionCleansUpAcknowledgedBuild(t *testing.
 					Once().Return(response("canceling"), nil)
 				temp.RegisterDelayedCallback(temp.CancelWorkflow, time.Second)
 				_, err = callTemporal(t, env, "invoke_build", map[string]any{"pipeline": "smoke-test"})
+				query, queryErr := temp.QueryWorkflow("task_progress")
+				events = readProgress(t, query, queryErr)
 			}
 			require.Error(t, err)
+			require.Len(t, events, 3)
+			assert.Equal(t, "KILLED", events[2].State)
+			assert.Equal(t, response("scheduled").WebURL, events[2].Log)
+			assert.NotEmpty(t, events[2].EndTime)
 			if backend == "cadence" {
 				assert.Contains(t, errorDetails(t, err, yarpcerrors.CodeUnknown.String()), "CanceledError")
 			} else {
