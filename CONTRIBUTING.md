@@ -285,12 +285,14 @@ Releases are semi-automated via two `workflow_dispatch` GitHub Actions workflows
 - Marks the merge-back PR ready for review.
 - Comments on the tracking issue with links to the release and publish run.
 
+For every final tag (`vX.Y.Z`, including patch releases), `release.yaml` also calls [`release-announce.yml`](.github/workflows/release-announce.yml). It waits until PyPI, the container images, the Helm chart, the npm packages and the release notes are all published, then posts a short announcement to the public `#michelangelo-releases` Slack channel. If they aren't all out within 30 minutes, it posts an "announcement held" notice to the private maintainers' channel instead. Release candidates aren't announced. To preview an announcement, run **Release Announce** by hand with `target: private`.
+
 ### What a maintainer still does by hand
 
 - Judge whether the soak period (minimum 1 week for minor releases) is over and whether any reported issues are release-blocking.
 - Review and merge the merge-back PR once it's marked ready.
 - Approve cherry-pick PRs (see below) and decide whether a fix warrants another RC before promoting.
-- Post the release announcement (GitHub Discussions, blog post for major releases).
+- Post the longer release announcement (GitHub Discussions, blog post for major releases). The Slack post in `#michelangelo-releases` is automatic.
 
 ### Fixing issues found during soak (additional RCs)
 

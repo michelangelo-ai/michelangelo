@@ -220,6 +220,21 @@ jobs:
       packages: write
     uses: ./.github/workflows/llm-gateway-chart-release.yml
 
+  # Announce final releases (vX.Y.Z, not release candidates) in the public
+  # #michelangelo-releases Slack channel. release-announce.yml waits for the
+  # images, npm packages and release notes that other workflows publish, so
+  # people only hear about a release they can install.
+  announce:
+    needs: [build-upload, upload-binaries, helm-publish, llm-gateway-helm-publish]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-announce.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+
   notify-on-failure:
     needs: [release-preflight, build-upload, build-go-binaries, upload-binaries, helm-publish, llm-gateway-helm-publish]
     if: failure()

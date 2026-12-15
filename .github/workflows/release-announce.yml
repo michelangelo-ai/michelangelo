@@ -1,0 +1,109 @@
+name: Release Announce
+
+# Posts a short announcement of a final release to the public #michelangelo-releases
+# Slack channel, once everything a user needs is published. build-release
+# (release.yaml) calls this for final tags. The images, npm packages and release
+# notes come from other workflows (dev-release.yml, ui-release.yml, npm-publish.yml,
+# changelog.yml), so the job waits for them first. If they aren't all out within 30
+# minutes, it posts an "announcement held" notice to the private maintainers' channel
+# instead and fails.
+#
+# Run it by hand to preview an announcement in the private channel (the default), or
+# to post one publicly that didn't go out. build-release can't succeed twice for the
+# same tag (PyPI rejects a second upload), so the automatic path posts at most once.
+run-name: Announce ${{ inputs.tag }} (${{ inputs.target || 'public' }})
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Final release tag, e.g. v0.14.0'
+        required: true
+        type: string
+    secrets:
+      SLACK_BOT_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Final release tag, e.g. v0.14.0'
+        required: true
+        type: string
+      target:
+        description: 'private = preview in the maintainers channel; public = post to #michelangelo-releases'
+        required: true
+        type: choice
+        options: [private, public]
+        default: private
+  pull_request:
+    paths:
+      - '.github/scripts/release_announce.py'
+      - '.github/scripts/release_announce_test.py'
+      - '.github/workflows/release-announce.yml'
+
+permissions:
+  contents: read
+
+env:
+  PUBLIC_CHANNEL: 'C0BER0RCQ8P'   # #michelangelo-releases (public)
+  PRIVATE_CHANNEL: 'C0CSFB8L3N3'  # private maintainers' channel
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Run the announcement script's tests
+        run: python3 .github/scripts/release_announce_test.py -v
+
+  announce:
+    if: github.event_name != 'pull_request'
+    name: Post announcement
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: release-announce-${{ inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Wait until the release is fully published
+        id: wait
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release_announce.py wait --tag "$TAG" --timeout 1800 --missing-file missing.txt
+
+      - name: Build the announcement
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ (inputs.target || 'public') == 'public' && env.PUBLIC_CHANNEL || env.PRIVATE_CHANNEL }}
+        run: python3 .github/scripts/release_announce.py build --tag "$TAG" --channel "$CHANNEL" --out announcement.json
+
+      - name: Post the announcement
+        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
+        with:
+          errors: true
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_BOT_TOKEN }}
+          payload-file-path: announcement.json
+
+      - name: Build the "announcement held" notice
+        if: failure() && steps.wait.outcome == 'failure'
+        env:
+          TAG: ${{ inputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/release_announce.py held --tag "$TAG" --channel "$PRIVATE_CHANNEL" --missing-file missing.txt --run-url "$RUN_URL" --out held.json
+
+      - name: Tell maintainers the announcement is held
+        if: failure() && steps.wait.outcome == 'failure'
+        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
+        with:
+          errors: true
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_BOT_TOKEN }}
+          payload-file-path: held.json
