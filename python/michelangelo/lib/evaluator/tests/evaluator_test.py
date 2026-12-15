@@ -23,6 +23,7 @@ from michelangelo.lib.evaluator.evaluator import (
     TorchMetricEvaluator,
     create_evaluator,
 )
+from michelangelo.lib.exceptions import ConfigurationError
 from michelangelo.workflow.schema.evaluator import (
     ColumnMapping,
     EvaluatorConfig,
@@ -128,6 +129,24 @@ class ConstructionTest(TestCase):
         """Invalid config type raises."""
         with self.assertRaises(TypeError):
             TorchMetricEvaluator(42)
+
+    def test_metric_without_columns_raises(self):
+        """A metric with no columns fails construction instead of being skipped."""
+        config = {
+            "metrics": [
+                {
+                    "name": "auroc",
+                    "metric": "torchmetrics.classification.BinaryAUROC",
+                    "columns": {"prediction_col": "pred", "target_col": "label"},
+                },
+                {"name": "erank", "metric": "torchmetrics.aggregation.MeanMetric"},
+                {"name": "norm", "metric": "torchmetrics.aggregation.MeanMetric"},
+            ]
+        }
+        with self.assertRaisesRegex(
+            ConfigurationError, r"\['erank', 'norm'\].*columns\.prediction_col"
+        ):
+            TorchMetricEvaluator(config)
 
     def test_create_evaluator_helper(self):
         """Create evaluator helper."""

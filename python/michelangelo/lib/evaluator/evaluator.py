@@ -25,6 +25,7 @@ from michelangelo.lib.evaluator.metrics import (
     extract_data_for_collection,
     metric_state_for_logging,
 )
+from michelangelo.lib.exceptions import ConfigurationError
 from michelangelo.workflow.schema.evaluator import EvaluatorConfig
 
 if TYPE_CHECKING:
@@ -153,6 +154,28 @@ def _scalarize(collection_results: dict[str, Any]) -> dict[str, Any]:
     return results
 
 
+def _require_columns(config: EvaluatorConfig) -> None:
+    """Reject metrics that do not say which columns to read.
+
+    Without a ``columns`` mapping the evaluator has no data to feed a metric, and
+    used to skip it silently -- ``evaluate`` then returned no value for it and
+    no hint why.
+
+    Args:
+        config: The evaluator configuration to check.
+
+    Raises:
+        ConfigurationError: Naming every metric that has no ``columns``.
+    """
+    missing = [metric.name for metric in config.metrics if metric.columns is None]
+    if missing:
+        raise ConfigurationError(
+            f"Metric(s) {missing} have no 'columns' mapping, so the evaluator "
+            "does not know which column to read. Set 'columns.prediction_col' "
+            "and 'columns.target_col'."
+        )
+
+
 class TorchMetricEvaluator:
     """Evaluate a pandas DataFrame against a config's metrics.
 
@@ -170,6 +193,8 @@ class TorchMetricEvaluator:
 
         Raises:
             TypeError: If ``config`` is none of those.
+            ConfigurationError: If a metric has no ``columns`` mapping, so the
+                evaluator would not know which column to read.
         """
         if isinstance(config, EvaluatorConfig):
             self.config = config
@@ -179,6 +204,8 @@ class TorchMetricEvaluator:
             self.config = load_config_from_dict(config)
         else:
             raise TypeError(f"Invalid config type: {type(config)}")
+
+        _require_columns(self.config)
 
         # Collections are keyed by (columns, filter, pred_dtype, target_dtype);
         # dtype_map mirrors those keys with the resolved dtype pair used to
@@ -210,9 +237,6 @@ class TorchMetricEvaluator:
 
         for collection_key, collection in self.collections.items():
             column_mapping, filter_expr, pred_dtype, target_dtype = collection_key
-            if column_mapping is None:
-                continue
-
             collection.reset()
 
             _logger.debug(
@@ -297,9 +321,6 @@ class TorchMetricEvaluator:
 
         for collection_key in self.collections:
             column_mapping = collection_key[0]
-            if column_mapping is None:
-                continue
-
             if column_mapping.prediction_col not in available_columns:
                 missing_columns.append(
                     f"prediction_col:{column_mapping.prediction_col}"
@@ -333,9 +354,6 @@ class TorchMetricEvaluator:
 
         for collection_key in self.collections:
             column_mapping = collection_key[0]
-            if column_mapping is None:
-                continue
-
             columns.add(column_mapping.prediction_col)
             columns.add(column_mapping.target_col)
             if column_mapping.index_col:
@@ -354,9 +372,9 @@ class TorchMetricEvaluator:
         """List the column mappings the configured metrics use.
 
         Returns:
-            One mapping per collection that has one.
+            One mapping per collection.
         """
-        return [key[0] for key in self.collections if key[0] is not None]
+        return [key[0] for key in self.collections]
 
     def __repr__(self) -> str:
         """Render the evaluator's metric and collection counts."""
