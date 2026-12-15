@@ -2,6 +2,8 @@
 
 Runnable reference for the evaluator task: metrics declared in config, results split per segment, and a threshold that fails the pipeline when the model regresses.
 
+To use the evaluator as a library in a notebook or script, without a workflow or Ray, see [`evaluator_library_quickstart.ipynb`](./evaluator_library_quickstart.ipynb). It covers embedding metrics used like torchmetrics, config-driven metrics, per-segment evaluation with sanity checks, and rendering the report. It needs only `pip install "michelangelo[evaluator-lib]"`.
+
 ## What it demonstrates
 
 | Capability | Where in the code |

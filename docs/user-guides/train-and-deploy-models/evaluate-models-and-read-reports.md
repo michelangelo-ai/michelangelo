@@ -39,6 +39,12 @@ The evaluator needs the `evaluator` extra (`torch`, `torchmetrics`, `numpy`, `pa
 poetry install --extras "evaluator"
 ```
 
+To use only the library from a notebook or script, without the workflow task, the lighter `evaluator-lib` extra installs no Ray:
+
+```bash
+pip install "michelangelo[evaluator-lib]"
+```
+
 ## Configure the evaluator
 
 Configuration is an `EvaluatorConfig` from `michelangelo.workflow.schema.evaluator`. It is a plain dataclass with validation in `__post_init__`.
@@ -351,17 +357,27 @@ BREAK_IT=1 PYTHONPATH="." poetry run python ./examples/evaluator/evaluator.py
 
 ## Use the library on its own
 
-`michelangelo.lib.evaluator` does not need a pipeline. `create_evaluator` accepts an `EvaluatorConfig`, a dict, or a YAML path, and scores a pandas DataFrame:
+`michelangelo.lib.evaluator` does not need a pipeline or Ray. `create_evaluator` accepts an `EvaluatorConfig`, a dict, or a YAML path, and scores a pandas DataFrame:
 
 ```python
-from michelangelo.lib.evaluator.evaluator import create_evaluator
+from michelangelo.lib.evaluator import create_evaluator, evaluate_dataframe
 
 evaluator = create_evaluator(config)
 evaluator.validate_dataset(df)       # raises ValueError naming any missing columns
 metrics = evaluator.evaluate(df)     # {"auc": 0.95, "accuracy": 0.87}
 ```
 
-This computes the aggregate metrics only. Segmentation, charts, reports and sanity checks are applied by the workflow task. For generated reference material, see the [Python SDK reference](../../api-reference/python-sdk/index.md).
+`evaluate_dataframe` adds segments, sanity checks and the report, on pandas. It gives the same results as the workflow task, for data that fits in memory:
+
+```python
+result = evaluate_dataframe(df, config)
+result.summary_df                    # GLOBAL row, then one row per segment
+result.passed                        # False if a sanity check breached
+result.failure_message()             # which check failed, in which segment
+report = result.report()             # EvaluationReport
+```
+
+The embedding metrics are `torchmetrics.Metric` subclasses, so they can also be used on their own with `update` and `compute`. The [evaluator library quickstart notebook](https://github.com/michelangelo-ai/michelangelo/blob/main/python/examples/evaluator/evaluator_library_quickstart.ipynb) walks through all of this. For generated reference material, see the [Python SDK reference](../../api-reference/python-sdk/index.md).
 
 ## Next steps
 
