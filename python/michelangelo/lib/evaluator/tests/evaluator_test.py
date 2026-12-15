@@ -550,3 +550,24 @@ class ColumnIntrospectionTest(TestCase):
             "sample_weight_col:missing_weight",
         ):
             self.assertIn(expected, message)
+
+    def test_scoring_details_only_when_asked(self):
+        """compute() returns an embedding metric's scored rows only on request."""
+        evaluator = TorchMetricEvaluator(
+            {
+                "metrics": [
+                    {
+                        "name": "norm",
+                        "metric": "michelangelo.lib.evaluator.embedding_metrics."
+                        "EmbeddingNorm",
+                        "columns": {"prediction_col": "emb", "target_col": "label"},
+                    }
+                ]
+            }
+        )
+        collection = next(iter(evaluator.collections.values()))
+        collection["norm"].update(torch.ones(3, 2))
+        self.assertEqual(sorted(evaluator.compute()), ["norm"])
+        details = evaluator.compute(include_scoring_details=True)
+        self.assertEqual(details["_scored_rows/norm"], 3)
+        self.assertEqual(details["_scored_dim/norm"], 2)
