@@ -7,11 +7,14 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import yaml
+
 from michelangelo.cli.sandbox import declarative
 
 _RELEASE_DIR = (
     Path(__file__).parents[4] / "go" / "worker" / "declarative" / "testdata" / "release"
 )
+_VALUES_YAML = Path(__file__).parents[4] / "helm" / "michelangelo" / "values.yaml"
 _DIGEST = "67972f66f48d0844ae64e77ff19aa38b3a051374fa6fd43f48436ec0ad251174"
 
 
@@ -75,6 +78,14 @@ class DeclarativeHelmArgsTest(TestCase):
         self.assertEqual(
             (workdir / "core-v0.1.0.yaml").read_bytes(),
             (_RELEASE_DIR / "core-v0.1.0.yaml").read_bytes(),
+        )
+
+    def test_releases_dir_matches_the_chart_default(self):
+        """The CLI's releasesDir is the chart default it stands in for."""
+        values = yaml.safe_load(_VALUES_YAML.read_text())
+        self.assertEqual(
+            declarative._RELEASES_DIR,
+            values["apiserver"]["declarative"]["releasesDir"],
         )
 
     def test_on_replaces_the_upload_job_then_waits_for_it(self):

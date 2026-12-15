@@ -97,6 +97,9 @@ jobs:
       # runs (SeaweedFS for a new cluster, MinIO for one created before #2367).
       # Pinning it made every run fail on a MinIO runner cluster, because sync
       # refuses to switch backends on a live cluster.
+      # The runner's cluster still runs MinIO, so the nightly does not test
+      # SeaweedFS, the default for new sandboxes. Recreating it restores that
+      # coverage: see #2527.
       - name: Sync sandbox
         run: |
           $HOME/.local/bin/poetry run ma sandbox sync --workflow cadence \
