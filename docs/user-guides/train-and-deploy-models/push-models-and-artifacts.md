@@ -560,6 +560,7 @@ class MLflowEvalReportSink(EvalReportSink):
 
 ## Next steps
 
+- [How a Model Flows Through the Registry](./model-registry-flow.md) for the end-to-end path from `push()` to a running deployment.
 - [Evaluate Models and Read Reports](./evaluate-models-and-read-reports.md) for how the `EvaluationReport` you push is produced.
 - [Deploy a Model](./deploy-a-model.md) to serve a model you've registered.
 - [Model Registry (operator guide)](../../operator-guides/components/model-registry.md) for how registered models are stored and queried as `Model` resources.
