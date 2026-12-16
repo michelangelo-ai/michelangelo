@@ -373,10 +373,10 @@ Every task in a run uses the same container image. You choose it once per run, n
 - **Registered pipeline:** the `michelangelo/uniflow-image` annotation in the pipeline manifest ([Step 5](#create-pipelineyaml)), used by both `ma pipeline run` and `ma pipeline dev-run`. The run fails at its Image Build step if the annotation is missing.
 - **Local run:** no image. Tasks run in your own Python environment.
 
-If one task needs extra dependencies, build them into the shared image.
+If one task needs extra dependencies, build them into the shared image. See [Custom Container Images and ImageSpec](../ml-pipelines/custom-container-images.md) for how to build one and for the per-task override.
 
 :::note
-`@uniflow.task()` also has an `image_spec=ImageSpec(...)` parameter for per-task images. The open-source Ray and Spark task runtimes don't accept the arguments it adds (`container_image` and `recipe`), so leave it unset.
+`@uniflow.task()` also has an `image_spec=ImageSpec(...)` parameter for per-task images. The open-source Ray and Spark task runtimes don't accept the arguments it adds (`container_image` and `recipe`), so leave it unset. The details are in [Custom Container Images and ImageSpec](../ml-pipelines/custom-container-images.md#imagespec).
 :::
 
 ## Complete example

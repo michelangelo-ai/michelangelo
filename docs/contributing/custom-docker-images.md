@@ -4,7 +4,7 @@ last_verified: 2026-11-05
 
 # Custom Docker Images for Feature Branches and Sandbox Testing
 
-> **Who is this for?** This guide is for **contributors** developing Michelangelo AI's core platform services (API server, controller manager, worker). If you're building ML pipelines using the Michelangelo AI SDK, you don't need custom Docker images — the default sandbox images work out of the box. See the [Sandbox Setup Guide](../getting-started/sandbox-setup.md) for getting started.
+> **Who is this for?** This guide is for **contributors** developing Michelangelo AI's core platform services (API server, controller manager, worker). If you're building ML pipelines using the Michelangelo AI SDK, you don't need custom Docker images — the default sandbox images work out of the box. See the [Sandbox Setup Guide](../getting-started/sandbox-setup.md) for getting started. To build the image your pipeline tasks run in, see [Custom Container Images and ImageSpec](../user-guides/ml-pipelines/custom-container-images.md).
 
 This guide explains two ways to build and test custom images:
 
