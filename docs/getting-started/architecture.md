@@ -87,3 +87,4 @@ The diagram shows a complete production-style deployment. Not everything in it s
 - [Platform Setup](../operator-guides/setup/platform-setup.md): how the server components connect.
 - [Jobs Overview](../operator-guides/jobs/index.md) and [Serving Overview](../operator-guides/serving/index.md): the offline and online runtime in depth.
 - [Getting Started with ML Pipelines](../user-guides/getting-started/getting-started.md): build and run your first pipeline.
+- [Architecture Decision Records](../contributing/adr/index.md): why the platform uses Ray, two workflow engines, and Triton.

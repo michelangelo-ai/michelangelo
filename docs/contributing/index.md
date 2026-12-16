@@ -45,6 +45,8 @@ Understanding which directory owns which subsystem helps you find the right code
 
 **Uniflow SDK** (`python/michelangelo/uniflow/`) is the Python framework users write workflows in. It provides `@uniflow.task()` and `@uniflow.workflow()` decorators. At submission time, Python workflows are transpiled to Starlark and executed by the worker.
 
+For the reasoning behind the platform's major design choices, see the [Architecture Decision Records](adr/index.md).
+
 ## Before You Start
 
 1. **Fork and clone** the repository
