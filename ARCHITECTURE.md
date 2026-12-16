@@ -7,6 +7,8 @@ The full overview, with a system diagram and the list of custom resources and th
 - In this repository: [docs/getting-started/architecture.md](docs/getting-started/architecture.md)
 - On the website: https://michelangelo-ai.org/docs/getting-started/architecture
 
+The reasons behind major choices (Ray, the workflow engines, Triton) are recorded in the [Architecture Decision Records](docs/contributing/adr/index.md).
+
 ## Repository layout
 
 | Directory | Contents |
