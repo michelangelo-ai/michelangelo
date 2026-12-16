@@ -43,6 +43,7 @@ For a fresh deployment, follow this recommended reading order:
 |-------|-------------|
 | [Jobs Overview](jobs/index.md) | Ray and Spark job lifecycle, compute selection, and observability |
 | [Run a Pipeline on a Compute Cluster](jobs/run-uniflow-pipeline-on-compute-cluster.md) | Submit and monitor a Uniflow pipeline on a registered cluster |
+| [Sizing Ray Clusters](jobs/ray-cluster-sizing.md) | `RayTask` CPU and GPU sizing, autoscaling status, node pool planning |
 | [Extend the Job Scheduler](jobs/extend-michelangelo-batch-job-scheduler-system.md) | Custom scheduling backends (Kueue, Volcano) and assignment strategies |
 
 ## Model Serving

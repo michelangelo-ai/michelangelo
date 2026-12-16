@@ -96,3 +96,4 @@ Both services follow the standard CRUD pattern (Create, Get, List, Update, Delet
 
 * [Full gRPC API Reference](../../api-reference/grpc/jobs.md): Complete RPC and field reference for RayJobService and SparkJobService
 * [Run a Pipeline on a Compute Cluster](./run-uniflow-pipeline-on-compute-cluster.md): Submit and monitor a Uniflow pipeline on a registered cluster
+* [Sizing Ray Clusters](./ray-cluster-sizing.md): CPU and GPU sizing, autoscaling status, and node pool planning
