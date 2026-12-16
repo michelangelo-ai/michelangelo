@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_test")
 go_test(
     name = "go_default_test",
     srcs = [
+        "cache_version_test.go",
         "cancel_test.go",
         "engine_test.go",
         "exit_hooks_test.go",

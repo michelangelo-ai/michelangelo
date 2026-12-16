@@ -6,6 +6,7 @@ individual Starlark functions without needing the full Starlark runtime.
 """
 
 import ast
+import hashlib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -166,6 +167,173 @@ class TestGetCacheEnabled(unittest.TestCase):
         get_cache_enabled = self._load(decision={})
 
         self.assertEqual(self._call(get_cache_enabled), (False, ""))
+
+
+def _blake2b_hex(value, digest_size):
+    """Mimic the worker's hashlib.blake2b_hex builtin."""
+    return hashlib.blake2b(value.encode(), digest_size=digest_size).hexdigest()
+
+
+class TestGetCacheVersion(unittest.TestCase):
+    """Tests for get_cache_version()."""
+
+    IMAGE = "registry/my-workflow:latest"
+    TARBALL_URL = "s3://default/uniflow/file-sync-1.tar.gz"
+
+    def _cache_version(self, environ=None, cache_version=None, image=IMAGE):
+        globals_ = _base_globals()
+        globals_.update(
+            {
+                "CACHE_VERSION_ENV": "CACHE_VERSION",
+                "LABEL_VALUE_SIZE_LIMIT": 60,
+                "CACHE_KEY_RANDOM_PREFIX_DIGEST_SIZE": 4,
+                "os": SimpleNamespace(
+                    environ={"UF_TASK_IMAGE": image, **(environ or {})}
+                ),
+                "hashlib": SimpleNamespace(blake2b_hex=_blake2b_hex),
+            }
+        )
+        get_cache_version = _load_commons_functions(
+            "get_cache_version",
+            "get_task_image",
+            "get_file_sync_identity",
+            "get_label_value",
+            globals_=globals_,
+        )["get_cache_version"]
+        return get_cache_version(cache_version, "my_task", "GET")
+
+    def _synced_cache_version(self, digest, tarball_url=TARBALL_URL, image=IMAGE):
+        return self._cache_version(
+            environ={
+                "UF_FILE_SYNC_TARBALL_URL": tarball_url,
+                "UF_FILE_SYNC_DIGEST": digest,
+            },
+            image=image,
+        )
+
+    def test_default_without_file_sync_is_the_image_hash(self):
+        """Without file sync the default version is the hash of the image alone."""
+        self.assertEqual(self._cache_version(), _blake2b_hex(self.IMAGE, 16))
+
+    def test_file_sync_differs_from_the_bare_image(self):
+        """A run with synced files does not share results with the bare image."""
+        self.assertNotEqual(
+            self._synced_cache_version("digest-1"), self._cache_version()
+        )
+
+    def test_different_synced_files_differ(self):
+        """Two runs with different synced files do not share results."""
+        self.assertNotEqual(
+            self._synced_cache_version("digest-1"),
+            self._synced_cache_version("digest-2"),
+        )
+
+    def test_same_synced_files_in_another_upload_match(self):
+        """Uploading the same files again still hits the earlier results."""
+        self.assertEqual(
+            self._synced_cache_version("digest-1"),
+            self._synced_cache_version(
+                "digest-1", "s3://default/uniflow/file-sync-2.tar.gz"
+            ),
+        )
+
+    def test_same_synced_files_on_another_image_differ(self):
+        """Synced files are applied on top of an image, so the image still counts."""
+        self.assertNotEqual(
+            self._synced_cache_version("digest-1", image="registry/my-workflow:1"),
+            self._synced_cache_version("digest-1", image="registry/my-workflow:2"),
+        )
+
+    def test_image_and_synced_files_cannot_be_confused(self):
+        """Characters moved from the image to the digest or url change the version."""
+        for name in ("UF_FILE_SYNC_DIGEST", "UF_FILE_SYNC_TARBALL_URL"):
+            with self.subTest(identified_by=name):
+                url = {"UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL}
+
+                self.assertNotEqual(
+                    self._cache_version({**url, name: "bc"}, image="a"),
+                    self._cache_version({**url, name: "c"}, image="ab"),
+                )
+
+    def test_file_sync_without_a_digest_never_matches_another_upload(self):
+        """A tarball of unknown content is only trusted to match itself."""
+        first = self._cache_version(
+            environ={"UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL}
+        )
+        second = self._cache_version(
+            environ={
+                "UF_FILE_SYNC_TARBALL_URL": "s3://default/uniflow/file-sync-2.tar.gz"
+            }
+        )
+
+        self.assertNotEqual(first, self._cache_version())
+        self.assertNotEqual(first, second)
+
+    def test_null_digest_counts_as_no_digest(self):
+        """A JSON null digest falls back to the tarball url like a missing one."""
+        url_only = {"UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL}
+
+        self.assertEqual(
+            self._cache_version({**url_only, "UF_FILE_SYNC_DIGEST": None}),
+            self._cache_version(url_only),
+        )
+
+    def test_digest_without_a_tarball_is_ignored(self):
+        """A run that syncs no files keeps the bare image's cache version."""
+        no_tarball = (
+            {},
+            {"UF_FILE_SYNC_TARBALL_URL": ""},
+            {"UF_FILE_SYNC_TARBALL_URL": None},
+        )
+        for tarball_url in no_tarball:
+            with self.subTest(tarball_url=tarball_url):
+                environ = {**tarball_url, "UF_FILE_SYNC_DIGEST": "digest-1"}
+
+                self.assertEqual(self._cache_version(environ), self._cache_version())
+
+    def test_explicit_cache_version_ignores_file_sync(self):
+        """A version the user set stays under the user's control."""
+        environ = {
+            "UF_FILE_SYNC_TARBALL_URL": self.TARBALL_URL,
+            "UF_FILE_SYNC_DIGEST": "digest-1",
+        }
+
+        self.assertEqual(self._cache_version(environ, cache_version="v1"), "v1")
+        self.assertEqual(
+            self._cache_version({**environ, "CACHE_VERSION": "from-env"}), "from-env"
+        )
+        self.assertEqual(
+            self._cache_version({**environ, "CACHE_VERSION_GET_my_task": "task-env"}),
+            "task-env",
+        )
+
+
+class TestGetPythonpath(unittest.TestCase):
+    """Tests for get_pythonpath()."""
+
+    def _pythonpath(self, environ):
+        globals_ = _base_globals()
+        globals_["os"] = SimpleNamespace(environ=environ)
+        get_pythonpath = _load_commons_functions("get_pythonpath", globals_=globals_)[
+            "get_pythonpath"
+        ]
+        return get_pythonpath()
+
+    def test_synced_run_loads_the_file_sync_hook(self):
+        """A run with synced files puts sitecustomize.py on the path."""
+        environ = {"UF_FILE_SYNC_TARBALL_URL": "s3://default/uniflow/sync.tar.gz"}
+
+        self.assertEqual(
+            self._pythonpath(environ), "/app:/app/michelangelo/uniflow/core"
+        )
+
+    def test_run_without_a_tarball_url_keeps_the_default_path(self):
+        """A missing, empty or JSON null tarball url is a run without synced files."""
+        for environ in ({}, {"UF_FILE_SYNC_TARBALL_URL": ""}):
+            with self.subTest(environ=environ):
+                self.assertEqual(self._pythonpath(environ), "/app")
+
+        self.assertEqual(self._pythonpath({"UF_FILE_SYNC_TARBALL_URL": None}), "/app")
 
 
 class TestGetJobLogUrl(unittest.TestCase):
