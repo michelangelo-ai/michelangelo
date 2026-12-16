@@ -27,6 +27,7 @@ New to Michelangelo AI? Follow this path:
 | [Pipeline Running Modes](./ml-pipelines/pipeline-running-modes.md) | Local Run, Remote Run, Pipeline Dev Run, and Pipeline Run |
 | [Workflow Patterns](./ml-pipelines/workflow-patterns.md) | Sequencing, branching, loops, parallelism, and sharing data between tasks |
 | [Spark Tasks](./ml-pipelines/spark-tasks.md) | Declare and size a Spark task, with a worked read, transform, write example |
+| [Custom Container Images](./ml-pipelines/custom-container-images.md) | Build and use a custom task image, with the local sandbox and `ImageSpec` status |
 | [Caching and Pipeline Run Resume](./ml-pipelines/cache-and-pipelinerun-resume-form.md) | Skip re-execution with task-level caching, and resume a run from a specific step |
 | [File Sync](./ml-pipelines/file-sync-testing-flow-runbook.md) | Test local changes on remote infrastructure without rebuilding images |
 | [Project Management](./getting-started/project-management-for-ml-pipelines.md) | Organize pipelines, models, and resources into projects |
