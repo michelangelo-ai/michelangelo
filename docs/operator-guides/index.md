@@ -78,6 +78,7 @@ Michelangelo AI is designed to run alongside existing ML infrastructure. The gui
 | [Compliance](operations/compliance.md) | SOC 2, GDPR, and HIPAA configuration |
 | [Cascade Delete](cascade-delete.md) | Pipeline cascade delete (on by default) — propagation policy, RBAC, lifecycle, drain finalizers, per-child safety timeout, and metrics |
 | [Troubleshooting](operations/troubleshooting.md) | Common failure modes and `kubectl` diagnostic commands |
+| [Workflow Engine Tuning](operations/workflow-engine-tuning.md) | Task lists, worker scaling, and the timeouts and retry policies that matter for long ML jobs on Cadence or Temporal |
 
 ## Architecture & Reference
 
