@@ -118,3 +118,4 @@ For adding or improving guides, references, or examples.
 
 - **GitHub Issues** — for bug reports and feature requests
 - **GitHub Discussions** — for questions about the codebase, design discussions, and community Q&A
+- **[Project governance](https://github.com/michelangelo-ai/michelangelo/blob/main/GOVERNANCE.md)** — how decisions are made, the proposed maintainer ladder, and how it ties to the RFC process (currently a proposal)
