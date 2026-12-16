@@ -431,14 +431,13 @@ kubectl --context <compute-context> get secret aws-credentials
 
 **How to confirm**:
 ```bash
-kubectl -n <namespace> get sparkjob <name> -o jsonpath='{.status.conditions}'
+kubectl -n default get sparkjob <name> -o jsonpath='{.status.conditions}'
 kubectl -n <release-namespace> logs deployment/michelangelo-controllermgr | grep -i "SparkApplication\|spark job"
-# On the cluster that runs the SparkApplication:
-kubectl -n <namespace> get sparkapplications
-kubectl -n <namespace> describe sparkapplication <name>
+kubectl -n default get sparkapplications
+kubectl -n default describe sparkapplication <name>
 ```
 
-**Fix**: fix the application error reported in the message. If creation fails, confirm the `sparkoperator.k8s.io` API is served by the target cluster and the controller's credentials can create SparkApplications. <!-- TODO(maintainers): confirm which cluster the SparkApplication is created on and the exact Spark Operator install requirement -->
+**Fix**: fix the application error reported in the message. If creation fails, check the Spark Operator. The controller manager creates the SparkApplication on its own cluster, in the SparkJob's namespace (always `default` for Uniflow Spark tasks), with the `spark-operator-spark` service account. So the `sparkoperator.k8s.io/v1beta2` API must be served on that cluster, that service account must exist in `default`, and the controller manager's service account must be allowed to create SparkApplications there. For installing the operator, see [Spark tasks](../../user-guides/ml-pipelines/spark-tasks.md).
 
 ---
 
