@@ -15,6 +15,7 @@ Want a single ordered path instead of a menu? The **[Learning Paths](./learning-
 Start here if you're evaluating the platform or want to learn the key concepts before diving in. Takes about 15 minutes.
 
 - **[Overview](./overview.md)** — What Michelangelo AI is, how it works, and how familiar ML tools map to it
+- **[Michelangelo AI vs. Alternatives](./compare-alternatives.md)** — How Michelangelo AI compares with MLflow, Kubeflow, Ray, Airflow, and Flyte, and when each fits
 - **[Core Concepts and Key Terms](./core-concepts-and-key-terms.md)** — Projects, workflows, tasks, and the key terms you'll encounter
 - **[System Architecture](./architecture.md)** — How the control plane, offline pipelines, and online serving fit together, and which controller owns each resource
 - **[MLOps Glossary](./glossary.md)** — Alphabetical reference for all Michelangelo AI terms, plus a concept mapping table for users coming from MLflow, Kubeflow, Ray, Airflow, or Flyte

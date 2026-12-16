@@ -250,7 +250,7 @@ A Python function decorated with `@uniflow.workflow()` that orchestrates one or 
 
 ## Concept mapping
 
-If you are coming to Michelangelo AI from another ML platform, the table below maps familiar concepts to their Michelangelo AI equivalents. This is a rough translation — the implementations differ in important ways, so follow the links to read the full definitions.
+If you are coming to Michelangelo AI from another ML platform, the table below maps familiar concepts to their Michelangelo AI equivalents. This is a rough translation — the implementations differ in important ways, so follow the links to read the full definitions. For a feature-level comparison and guidance on when each tool fits, see [Michelangelo AI vs. Alternatives](./compare-alternatives.md).
 
 | Concept | MLflow | Kubeflow | Ray | Airflow | Flyte |
 |---|---|---|---|---|---|
