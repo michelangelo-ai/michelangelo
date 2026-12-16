@@ -70,7 +70,7 @@ Things that surprise people:
 - **Disk is forwarded only when you change it.** The `512Gi` default never reaches the pod spec. A value you set explicitly does.
 - **`gpu_sku` and `zone` do not select nodes.** The Starlark task function accepts `gpu_sku` and `zone`, but they are not `RayTask` fields and the generated cluster spec does not use them.
 
-<!-- TODO(maintainers): RAY_DEFAULT_* and RAY_OVERRIDE_*.<task_path> environment variables are read by task.star via os.environ and change these defaults. Confirm which process environment they come from and whether there is a supported Helm value, then document how operators set them. -->
+You can change the defaults for one run by putting `RAY_DEFAULT_*` variables in that run's environment, for example `--environ RAY_DEFAULT_WORKER_MEMORY=64Gi` on `remote-run`, or the `environ` in a pipeline's config. To change one task's resources, set `RAY_OVERRIDE_<FIELD>.<task_path>` the same way, for example `RAY_OVERRIDE_WORKER_CPU.<task_path>`. These are read from the run's environment, not from the workflow worker's, so setting them on the worker has no effect, and there is no Helm value for them.
 
 ### Object store memory
 
