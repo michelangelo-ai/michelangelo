@@ -231,8 +231,10 @@ jobs:
           errors: true
           method: chat.postMessage
           token: ${{ secrets.SLACK_BOT_TOKEN }}
+          # Failure alerts go to the private maintainers' channel, not the public
+          # #michelangelo-releases, which is for release announcements.
           payload: |
-            channel: 'C0BER0RCQ8P'
+            channel: 'C0CSFB8L3N3'
             text: |
               :x: *${{ github.workflow }}* failed for ${{ github.ref_name }}
               Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

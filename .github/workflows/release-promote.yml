@@ -147,10 +147,12 @@ jobs:
           errors: true
           method: chat.postMessage
           token: ${{ secrets.SLACK_BOT_TOKEN }}
+          # Failure alerts go to the private maintainers' channel, not the public
+          # #michelangelo-releases, which is for release announcements.
           # version is free text on workflow_dispatch, and this payload is parsed as YAML,
           # so a newline in it would break the parse and drop the alert. toJSON() makes the
           # message one quoted scalar. fromJSON('"\n"') is the newline between the two
           # lines: expression strings have no escape sequences.
           payload: |
-            channel: 'C0BER0RCQ8P'
+            channel: 'C0CSFB8L3N3'
             text: ${{ toJSON(format(':x: *{0}* failed promoting v{1}{2}Run: {3}/{4}/actions/runs/{5}', github.workflow, inputs.version, fromJSON('"\n"'), github.server_url, github.repository, github.run_id)) }}
