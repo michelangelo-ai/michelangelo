@@ -6,6 +6,10 @@ last_verified: 2026-11-18
 
 Michelangelo AI welcomes contributions from the community. This guide is your entry point — it explains what you can contribute, where each part of the codebase lives, and how to get started.
 
+:::tip New here?
+Follow [Your First Contribution](first-contribution.md) for a step-by-step walkthrough from fork to merged PR.
+:::
+
 ## Types of Contributions
 
 | Type | Examples |
@@ -62,6 +66,8 @@ Understanding which directory owns which subsystem helps you find the right code
 - If you have an idea that isn't tracked yet, open an issue before writing code
 
 ## Making a Contribution
+
+For the full step-by-step flow, see [Your First Contribution](first-contribution.md). In short:
 
 1. Create a branch from `main`: `git checkout -b feat/your-feature`
 2. Make your changes following the relevant guide below

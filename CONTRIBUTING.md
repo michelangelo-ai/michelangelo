@@ -74,6 +74,8 @@ To keep our development moving fast while protecting the stability of the platfo
 
 ## Working on Track 1: Maintenance (Standard PR Loop)
 
+New to the project? Follow the step-by-step [First Contribution walkthrough](./docs/contributing/first-contribution.md).
+
 If your contribution falls under Track 1, you will operate entirely within this repository using the standard sequence: **Open an Issue ➔ Submit a Pull Request ➔ Review & Merge**.
 
 <a id="enhancements-and-features"></a>
