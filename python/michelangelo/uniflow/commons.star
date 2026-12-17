@@ -38,6 +38,19 @@ def get_result_url():
 def io_read_json(url):
     return storage.read(url)
 
+def io_read_json_if_exists(url):
+    """
+    Read the json at url, treating a missing object as "not found" instead of an error.
+
+    Returns:
+        (found, value): found is False and value is None when the object does not exist.
+        On a worker without storage.read_if_exists, falls back to storage.read, which
+        fails if the object is missing.
+    """
+    if hasattr(storage, "read_if_exists"):
+        return storage.read_if_exists(url)
+    return (True, storage.read(url))
+
 # Get the task image for the task.
 # Args:
 #    task_name: the name of the task

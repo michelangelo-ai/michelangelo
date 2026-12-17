@@ -2,6 +2,7 @@ package cachedoutput
 
 import (
 	"context"
+	"sort"
 
 	"github.com/cadence-workflow/starlark-worker/activity"
 	"github.com/michelangelo-ai/michelangelo/go/worker/runnertoken"
@@ -60,9 +61,35 @@ func (r *activities) GetCachedOutput(ctx context.Context, request v2pb.GetCached
 	return r.cachedOutput.GetCachedOutput(ctx, &request)
 }
 
+// ListCachedOutput lists the CachedOutputs matching request and returns at most
+// request.ListOptions.Limit of them, newest first.
+//
+// The limit is applied here, after sorting, and not sent to the server: the
+// server applies LIMIT without ORDER BY, so a server-side limit could return an
+// older entry instead of the newest one. Applying it in the activity still keeps
+// the result returned to the workflow bounded.
 func (r *activities) ListCachedOutput(ctx context.Context, request v2pb.ListCachedOutputRequest) (*v2pb.ListCachedOutputResponse, error) {
 	ctx = runnertoken.WithNamespace(ctx, request.Namespace)
-	return r.cachedOutput.ListCachedOutput(ctx, &request)
+	var limit int64
+	if request.ListOptions != nil {
+		limit = request.ListOptions.Limit
+		opts := *request.ListOptions
+		opts.Limit = 0
+		request.ListOptions = &opts
+	}
+	response, err := r.cachedOutput.ListCachedOutput(ctx, &request)
+	if err != nil || response == nil || response.CachedOutputList == nil {
+		return response, err
+	}
+	items := response.CachedOutputList.Items
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].CreationTimestamp.After(items[j].CreationTimestamp.Time)
+	})
+	if limit > 0 && int64(len(items)) > limit {
+		items = items[:limit]
+	}
+	response.CachedOutputList.Items = items
+	return response, nil
 }
 
 func (r *activities) CreateCachedOutput(ctx context.Context, request v2pb.CreateCachedOutputRequest) (*v2pb.CreateCachedOutputResponse, error) {

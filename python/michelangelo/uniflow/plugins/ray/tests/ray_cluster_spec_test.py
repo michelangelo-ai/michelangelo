@@ -624,3 +624,86 @@ class TestExecuteRayTaskAnchor(TestCase):
         self.assertEqual(reports[-1]["task_state"], "FAILED")
         self.assertEqual(reports[-1]["first_activity_id"], "decide-3")
         self.assertEqual(terminated[-1][-1], "TERMINATION_TYPE_FAILED")
+
+
+class TestTaskCachedResult(TestCase):
+    """A cache hit is only honoured when its stored result can still be read."""
+
+    _CACHED_URL = "s3://bucket/cache/old.json"
+
+    def _run(self, found: bool):
+        progress = []
+        executed = []
+
+        def execute_ray_task(**kwargs):
+            executed.append(kwargs)
+            return "SUCCEEDED", None, "http://cluster", ""
+
+        def io_read_json_if_exists(url):
+            self.assertEqual(url, self._CACHED_URL)
+            return (True, {"cached": True}) if found else (False, None)
+
+        stubs = {
+            "DEFAULT_RETRY_ATTEMPTS": 1,
+            "RAY_DEFAULT_HEAD_CPU": "8",
+            "RAY_DEFAULT_HEAD_MEMORY": "32Gi",
+            "RAY_DEFAULT_HEAD_DISK": "512Gi",
+            "RAY_DEFAULT_HEAD_GPU": "0",
+            "RAY_DEFAULT_WORKER_CPU": "8",
+            "RAY_DEFAULT_WORKER_MEMORY": "32Gi",
+            "RAY_DEFAULT_WORKER_DISK": "512Gi",
+            "RAY_DEFAULT_WORKER_GPU": "0",
+            "RAY_DEFAULT_WORKER_INSTANCES": "1",
+            "RAY_DEFAULT_GPU_SKU": "",
+            "RAY_DEFAULT_ZONE": "",
+            "TIME_FOMART": "%Y-%m-%dT%H:%M:%S",
+            "TASK_STATE_SKIPPED": "SKIPPED",
+            "CACHE_OPERATION_GET": "GET",
+            "CACHE_OPERATION_PUT": "PUT",
+            "os": SimpleNamespace(environ={}),
+            "time": SimpleNamespace(
+                time=lambda: 0.0,
+                utc_format_seconds=lambda fmt, seconds: "2026-01-01T00:00:00",
+            ),
+            "get_task_name": lambda task_path, alias: "test-task",
+            "get_cache_enabled": lambda *_args: (True, ""),
+            "get_cache_keys": lambda *_args: {"k": "v"},
+            "get_cached_output": lambda namespace, keys: {
+                "metadata": {"name": "uf-vars-old"},
+                "spec": {"storageUri": self._CACHED_URL},
+            },
+            "io_read_json_if_exists": io_read_json_if_exists,
+            "create_cached_output": lambda **kwargs: {
+                "metadata": {"name": "uf-vars-new"}
+            },
+            "get_result_url": lambda: "s3://bucket/result.json",
+            "get_task_image": lambda task_name: "test-image",
+            "execute_ray_task": execute_ray_task,
+            "process_terminated_job": lambda **kwargs: False,
+            "io_read_json": lambda url: {"ok": True},
+            "report_progress": lambda **kwargs: progress.append(kwargs),
+            "callable_object": lambda func: func,
+        }
+        task, _, _, _ = _load_star_functions(
+            "task",
+            "ray_cluster_spec",
+            "container_resources",
+            "ray_config",
+            extra_globals=stubs,
+        )
+        result = task(task_path="examples.demo.train")()
+        return result, [p.get("task_state") for p in progress], executed
+
+    def test_cached_result_present_skips_the_task(self):
+        """A readable cached result is returned and the task is reported SKIPPED."""
+        result, states, executed = self._run(found=True)
+        self.assertEqual(result, {"cached": True})
+        self.assertEqual(states, ["SKIPPED"])
+        self.assertEqual(executed, [])
+
+    def test_missing_cached_result_runs_the_task(self):
+        """A record whose stored result is gone is a miss: no SKIPPED, the task runs."""
+        result, states, executed = self._run(found=False)
+        self.assertEqual(result, {"ok": True})
+        self.assertNotIn("SKIPPED", states)
+        self.assertEqual(len(executed), 1)

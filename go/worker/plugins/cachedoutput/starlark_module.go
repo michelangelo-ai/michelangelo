@@ -2,7 +2,6 @@ package cachedoutput
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/cadence-workflow/starlark-worker/ext"
@@ -200,6 +199,8 @@ func (r *module) query(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 	}
 	// TODO(#558): add support for listOptionExt for orderBy and lookbackDays
 
+	// The activity sorts newest-first and applies Limit itself instead of sending
+	// it to the server, which applies LIMIT without ORDER BY.
 	request := v2pb.ListCachedOutputRequest{
 		Namespace: namespace,
 		ListOptions: &metav1.ListOptions{
@@ -214,14 +215,6 @@ func (r *module) query(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 	if err := workflow.ExecuteActivity(listCtx, cachedoutput.Activities.ListCachedOutput, request).Get(ctx, &response); err != nil {
 		logger.Error("Failed to list CachedOutput", ext.ZapError(err)...)
 		return nil, err
-	}
-
-	// Sort the result by creationTimestamp descending and return only the limit
-	sort.Slice(response.CachedOutputList.Items, func(i, j int) bool {
-		return response.CachedOutputList.Items[i].CreationTimestamp.After(response.CachedOutputList.Items[j].CreationTimestamp.Time)
-	})
-	if len(response.CachedOutputList.Items) > int(limit) {
-		response.CachedOutputList.Items = response.CachedOutputList.Items[:limit]
 	}
 
 	var responseValue starlark.Value

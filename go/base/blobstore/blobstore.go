@@ -2,11 +2,16 @@ package blobstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 
 	"go.uber.org/zap"
 )
+
+// ErrNotFound is returned (wrapped) by a BlobStoreClient when the blob or its bucket
+// does not exist. Check it with errors.Is.
+var ErrNotFound = errors.New("blob not found")
 
 // BlobStoreClient is an interface for a blob store client.
 type BlobStoreClient interface {

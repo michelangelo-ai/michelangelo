@@ -1,5 +1,5 @@
 load("@plugin", "json", "os", "time", "workflow")
-load("../../commons.star", "CACHE_OPERATION_GET", "CACHE_OPERATION_PUT", "DEFAULT_RETRY_ATTEMPTS", "TASK_STATE_SKIPPED", "TASK_STATE_SUCCEEDED", "TIME_FOMART", "build_spark_crd_job", "execute_spark_crd_job", "get_cache_enabled", "get_cache_keys", "get_cached_output", "get_job_log_url", "get_pythonpath", "get_result_url", "get_task_image", "get_task_name", "io_read_json", "process_terminated_job", "report_progress", "resource_dict", COMMONS_ENV = "ENV")
+load("../../commons.star", "CACHE_OPERATION_GET", "CACHE_OPERATION_PUT", "DEFAULT_RETRY_ATTEMPTS", "TASK_STATE_SKIPPED", "TASK_STATE_SUCCEEDED", "TIME_FOMART", "build_spark_crd_job", "execute_spark_crd_job", "get_cache_enabled", "get_cache_keys", "get_cached_output", "get_job_log_url", "get_pythonpath", "get_result_url", "get_task_image", "get_task_name", "io_read_json", "io_read_json_if_exists", "process_terminated_job", "report_progress", "resource_dict", COMMONS_ENV = "ENV")
 
 SPARK_ENV = {
     "PYTHONPATH": get_pythonpath(),
@@ -45,23 +45,34 @@ def spark_task(
             if cached_output != None:
                 cached_result_json_url = cached_output.get("spec", {}).get("storageUri", "")
                 if cached_result_json_url != "":
-                    end_time_seconds = time.time()
-                    end_time_formated_str = time.utc_format_seconds(TIME_FOMART, end_time_seconds)
-                    report_progress(
-                        task_path = task_path,
-                        task_name = task_name,
-                        task_log = "",
-                        task_message = "Spark Task skipped due to Cache Hit",
-                        task_state = TASK_STATE_SKIPPED,
-                        start_time = start_time_formatted_str,
-                        end_time = end_time_formated_str,
-                        output = cached_output.get("metadata", {}).get("name", ""),
-                        retry_attempt_id = "",
-                        first_activity_id = first_activity_id,
+                    # Read before reporting SKIPPED: if the cached result is missing from
+                    # storage (for example expired by a bucket lifecycle rule), treat it as a
+                    # cache miss and run the task instead of failing on the read.
+                    found, result = io_read_json_if_exists(cached_result_json_url)
+                    if found:
+                        end_time_seconds = time.time()
+                        end_time_formated_str = time.utc_format_seconds(TIME_FOMART, end_time_seconds)
+                        report_progress(
+                            task_path = task_path,
+                            task_name = task_name,
+                            task_log = "",
+                            task_message = "Spark Task skipped due to Cache Hit",
+                            task_state = TASK_STATE_SKIPPED,
+                            start_time = start_time_formatted_str,
+                            end_time = end_time_formated_str,
+                            output = cached_output.get("metadata", {}).get("name", ""),
+                            retry_attempt_id = "",
+                            first_activity_id = first_activity_id,
+                        )
+                        print("spark | cached", "result:", result)
+                        return result
+                    print(
+                        "spark | cached result missing, treating as cache miss",
+                        "cached_output:",
+                        cached_output.get("metadata", {}).get("name", ""),
+                        "url:",
+                        cached_result_json_url,
                     )
-                    result = io_read_json(cached_result_json_url)
-                    print("spark | cached", "result:", result)
-                    return result
 
         # Apply resource overrides
         _driver_cpu = os.environ.get("SPARK_OVERRIDE_DRIVER_CPU." + task_path, driver_cpu)

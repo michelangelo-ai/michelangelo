@@ -1,5 +1,5 @@
 load("@plugin", "atexit", "json", "os", "ray", "time")
-load("../../commons.star", "CACHE_OPERATION_GET", "CACHE_OPERATION_PUT", "DEFAULT_RETRY_ATTEMPTS", "TASK_STATE_FAILED", "TASK_STATE_KILLED", "TASK_STATE_PENDING", "TASK_STATE_RUNNING", "TASK_STATE_SKIPPED", "TASK_STATE_SUCCEEDED", "TIME_FOMART", "create_cached_output", "get_cache_enabled", "get_cache_keys", "get_cached_output", "get_pythonpath", "get_result_url", "get_task_image", "get_task_name", "io_read_json", "process_terminated_job", "report_progress", COMMONS_ENV = "ENV")
+load("../../commons.star", "CACHE_OPERATION_GET", "CACHE_OPERATION_PUT", "DEFAULT_RETRY_ATTEMPTS", "TASK_STATE_FAILED", "TASK_STATE_KILLED", "TASK_STATE_PENDING", "TASK_STATE_RUNNING", "TASK_STATE_SKIPPED", "TASK_STATE_SUCCEEDED", "TIME_FOMART", "create_cached_output", "get_cache_enabled", "get_cache_keys", "get_cached_output", "get_pythonpath", "get_result_url", "get_task_image", "get_task_name", "io_read_json", "io_read_json_if_exists", "process_terminated_job", "report_progress", COMMONS_ENV = "ENV")
 
 DEFAULT_CREATE_CLUSTER_TIMEOUT_SECONDS = 60 * 30  # Timeout duration for cluster creation in seconds.
 RAY_ENV = {
@@ -98,23 +98,34 @@ def task(
                 cached_result_json_url = cached_output.get("spec", {}).get("storageUri", "")
                 if cached_result_json_url != "":
                     print("ray | found cache output", "cached_result_json_url:", cached_result_json_url)
-                    end_time_seconds = time.time()
-                    end_time_formated_str = time.utc_format_seconds(TIME_FOMART, end_time_seconds)
-                    report_progress(
-                        task_path = task_path,
-                        task_name = task_name,
-                        task_log = "",
-                        task_message = "Ray Task Skipped with Cache Hit",
-                        task_state = TASK_STATE_SKIPPED,
-                        start_time = start_time_formated_str,
-                        end_time = end_time_formated_str,
-                        output = cached_output.get("metadata", {}).get("name", ""),
-                        retry_attempt_id = "",
-                        first_activity_id = first_activity_id,
+                    # Read before reporting SKIPPED: if the cached result is missing from
+                    # storage (for example expired by a bucket lifecycle rule), treat it as a
+                    # cache miss and run the task instead of failing on the read.
+                    found, result = io_read_json_if_exists(cached_result_json_url)
+                    if found:
+                        end_time_seconds = time.time()
+                        end_time_formated_str = time.utc_format_seconds(TIME_FOMART, end_time_seconds)
+                        report_progress(
+                            task_path = task_path,
+                            task_name = task_name,
+                            task_log = "",
+                            task_message = "Ray Task Skipped with Cache Hit",
+                            task_state = TASK_STATE_SKIPPED,
+                            start_time = start_time_formated_str,
+                            end_time = end_time_formated_str,
+                            output = cached_output.get("metadata", {}).get("name", ""),
+                            retry_attempt_id = "",
+                            first_activity_id = first_activity_id,
+                        )
+                        print("ray | cached", "result:", result)
+                        return result
+                    print(
+                        "ray | cached result missing, treating as cache miss",
+                        "cached_output:",
+                        cached_output.get("metadata", {}).get("name", ""),
+                        "url:",
+                        cached_result_json_url,
                     )
-                    result = io_read_json(cached_result_json_url)
-                    print("ray | cached", "result:", result)
-                    return result
 
         # Apply resource overrides
         _head_cpu = os.environ.get("RAY_OVERRIDE_HEAD_CPU." + task_path, head_cpu)
