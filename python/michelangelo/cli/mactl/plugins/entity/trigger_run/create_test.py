@@ -7,12 +7,16 @@ from inspect import Parameter, Signature
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from google.protobuf import descriptor_pb2, descriptor_pool, json_format
+from google.protobuf.message_factory import GetMessageClass
 from grpc import RpcError
 
 from michelangelo.cli.mactl.plugins.entity.trigger_run.create import (
+    _trigger_map_field,
     add_function_signature,
     generate_create,
 )
+from michelangelo.gen.api.v2 import pipeline_pb2, pipeline_svc_pb2
 
 _PATCH_PREFIX = "michelangelo.cli.mactl.plugins.entity.trigger_run.create"
 
@@ -42,13 +46,95 @@ class _MockRpcError(RpcError):
         return self._details
 
 
-def _make_crd_mock():
+def _make_crd_mock(full_name="michelangelo.api.v2.TriggerRunService"):
     """Build a CRD mock that returns a real Signature from _read_signatures."""
     mock_crd = Mock()
-    mock_crd.full_name = "michelangelo.api.v2.TriggerRunService"
+    mock_crd.full_name = full_name
     mock_crd._read_signatures.return_value = _CREATE_SIGNATURE
     mock_crd.configure_parser = Mock()
     return mock_crd
+
+
+def _pipeline_response(triggers):
+    """Build a v2 GetPipelineResponse whose pipeline has the given triggers."""
+    return json_format.ParseDict(
+        {
+            "pipeline": {
+                "metadata": {"name": "my-pipeline"},
+                "spec": {"manifest": {"trigger_map": triggers}},
+            }
+        },
+        pipeline_svc_pb2.GetPipelineResponse(),
+    )
+
+
+def _other_version_manifest_class():
+    """Build the PipelineManifest of an API version that is not v2.
+
+    The package is ``other.api.v1`` and the trigger map is named ``triggers``::
+
+        message Trigger { string cron = 1; }
+        message PipelineManifest { map<string, Trigger> triggers = 1; }
+    """
+    field = descriptor_pb2.FieldDescriptorProto
+    file = descriptor_pb2.FileDescriptorProto(
+        name="other/api/v1/pipeline.proto", package="other.api.v1", syntax="proto3"
+    )
+    trigger = file.message_type.add(name="Trigger")
+    trigger.field.add(
+        name="cron", number=1, type=field.TYPE_STRING, label=field.LABEL_OPTIONAL
+    )
+    manifest = file.message_type.add(name="PipelineManifest")
+    entry = manifest.nested_type.add(name="TriggersEntry")
+    entry.options.map_entry = True
+    entry.field.add(
+        name="key", number=1, type=field.TYPE_STRING, label=field.LABEL_OPTIONAL
+    )
+    entry.field.add(
+        name="value",
+        number=2,
+        type=field.TYPE_MESSAGE,
+        label=field.LABEL_OPTIONAL,
+        type_name=".other.api.v1.Trigger",
+    )
+    manifest.field.add(
+        name="triggers",
+        number=1,
+        type=field.TYPE_MESSAGE,
+        label=field.LABEL_REPEATED,
+        type_name=".other.api.v1.PipelineManifest.TriggersEntry",
+    )
+    pool = descriptor_pool.DescriptorPool()
+    pool.Add(file)
+    return GetMessageClass(pool.FindMessageTypeByName("other.api.v1.PipelineManifest"))
+
+
+class TriggerMapFieldTest(TestCase):
+    """Tests for _trigger_map_field."""
+
+    def test_v2_manifest(self):
+        """Test that the v2 trigger map is found, not the map of parameters."""
+        self.assertEqual(
+            _trigger_map_field(
+                pipeline_pb2.PipelineManifest(), "michelangelo.api.v2.Trigger"
+            ),
+            "trigger_map",
+        )
+
+    def test_manifest_of_another_api_version(self):
+        """Test that the trigger map is found under another field name."""
+        self.assertEqual(
+            _trigger_map_field(
+                _other_version_manifest_class()(), "other.api.v1.Trigger"
+            ),
+            "triggers",
+        )
+
+    def test_no_map_of_the_trigger_type(self):
+        """Test that None is returned when no field maps to the trigger type."""
+        self.assertIsNone(
+            _trigger_map_field(pipeline_pb2.PipelineManifest(), "other.api.v1.Trigger")
+        )
 
 
 class AddFunctionSignatureTest(TestCase):
@@ -179,6 +265,7 @@ class GenerateCreateFunctionTest(TestCase):
         pipeline_error=None,
         trigger_run_response=None,
         trigger_run_error=None,
+        full_name="michelangelo.api.v2.TriggerRunService",
     ):
         """Set up mocks, call generate_create, and return the CRD.
 
@@ -186,8 +273,9 @@ class GenerateCreateFunctionTest(TestCase):
         create function.  It patches get_methods_from_service and
         get_message_class_by_name for the PipelineService lookup.
         """
-        mock_crd = _make_crd_mock()
+        mock_crd = _make_crd_mock(full_name)
         mock_channel = Mock()
+        self.mock_channel = mock_channel
 
         pipeline_input_class = Mock()
         pipeline_output_class = Mock()
@@ -212,7 +300,7 @@ class GenerateCreateFunctionTest(TestCase):
                 Mock(),
             ),
         )
-        self._mock_get_methods.start()
+        self.mock_get_methods = self._mock_get_methods.start()
 
         def get_class_side_effect(pool, name):
             if "Request" in name:
@@ -254,29 +342,20 @@ class GenerateCreateFunctionTest(TestCase):
                 patcher.stop()
 
     @patch(f"{_PATCH_PREFIX}.ParseDict")
-    @patch(f"{_PATCH_PREFIX}.MessageToDict")
     @patch(f"{_PATCH_PREFIX}.uuid")
     @patch(f"{_PATCH_PREFIX}.get_user_name")
-    def test_successful_create(
-        self, mock_get_user, mock_uuid, mock_msg_to_dict, mock_parse_dict
-    ):
+    def test_successful_create(self, mock_get_user, mock_uuid, mock_parse_dict):
         """Test a successful trigger run creation end-to-end."""
         mock_get_user.return_value = "test-user"
         mock_uuid.uuid4.return_value = Mock(hex="a1b2c3d400000000")
-        mock_msg_to_dict.return_value = {
-            "trigger_map": {
+        pipeline_resp = _pipeline_response(
+            {
                 "daily-01": {
                     "cronSchedule": {"cron": "0 8 * * *"},
                     "maxConcurrency": 1,
                 }
             }
-        }
-
-        mock_pipeline = Mock()
-        mock_pipeline.metadata.name = "my-pipeline"
-        mock_pipeline.spec.manifest.trigger_map = Mock()
-        pipeline_resp = Mock()
-        pipeline_resp.pipeline = mock_pipeline
+        )
 
         trigger_run_resp = Mock()
         trigger_run_resp.trigger_run.metadata.name = "daily-01-a1b2c3d4"
@@ -305,30 +384,67 @@ class GenerateCreateFunctionTest(TestCase):
             tr["spec"]["pipeline"],
             {"name": "my-pipeline", "namespace": "test-ns"},
         )
+        self.assertEqual(
+            tr["spec"]["trigger"],
+            {"cron_schedule": {"cron": "0 8 * * *"}, "max_concurrency": 1},
+        )
 
     @patch(f"{_PATCH_PREFIX}.ParseDict")
-    @patch(f"{_PATCH_PREFIX}.MessageToDict")
     @patch(f"{_PATCH_PREFIX}.uuid")
     @patch(f"{_PATCH_PREFIX}.get_user_name")
-    def test_trigger_run_name_format(
-        self, mock_get_user, mock_uuid, mock_msg_to_dict, mock_parse_dict
+    def test_reads_pipeline_from_the_trigger_run_api_version(
+        self, mock_get_user, mock_uuid, mock_parse_dict
     ):
+        """Test that the pipeline comes from the API version of the TriggerRun.
+
+        A server can serve the pipeline in v2 next to another version while it
+        serves the TriggerRun in that other version only. The trigger must then
+        be read in that version, where the manifest names its trigger map
+        ``triggers``, and copied to the request with its field names unchanged.
+        """
+        mock_get_user.return_value = "user"
+        mock_uuid.uuid4.return_value = Mock(hex="0000000000000000")
+        manifest = _other_version_manifest_class()()
+        manifest.triggers["weekly"].cron = "13 15 * * 1"
+        pipeline_resp = Mock()
+        pipeline_resp.pipeline.spec.manifest = manifest
+
+        mock_crd = self._setup_and_bind(
+            pipeline_response=pipeline_resp,
+            trigger_run_response=Mock(),
+            full_name="other.api.v1.TriggerRunService",
+        )
+
+        mock_crd.create(namespace="ns", pipeline="pipe", trigger_name="weekly")
+
+        self.assertEqual(
+            self.mock_get_methods.call_args[0][1], "other.api.v1.PipelineService"
+        )
+        self.assertEqual(
+            self.mock_channel.unary_unary.call_args_list[0][0][0],
+            "/other.api.v1.PipelineService/GetPipeline",
+        )
+        create_call_dict = mock_parse_dict.call_args_list[1][0][0]
+        self.assertEqual(
+            create_call_dict["triggerRun"]["spec"]["trigger"],
+            {"cron": "13 15 * * 1"},
+        )
+
+    @patch(f"{_PATCH_PREFIX}.ParseDict")
+    @patch(f"{_PATCH_PREFIX}.uuid")
+    @patch(f"{_PATCH_PREFIX}.get_user_name")
+    def test_trigger_run_name_format(self, mock_get_user, mock_uuid, mock_parse_dict):
         """Test that trigger run name follows {trigger_name}_{8-hex} format."""
         mock_get_user.return_value = "user"
         mock_uuid.uuid4.return_value = Mock(hex="e70c6f9200000000")
-        mock_msg_to_dict.return_value = {
-            "trigger_map": {
+        pipeline_resp = _pipeline_response(
+            {
                 "hourly": {
-                    "intervalSchedule": {"interval": "1h"},
+                    "intervalSchedule": {"interval": "3600s"},
                     "maxConcurrency": 2,
                 }
             }
-        }
-
-        mock_pipeline = Mock()
-        mock_pipeline.spec.manifest.trigger_map = Mock()
-        pipeline_resp = Mock()
-        pipeline_resp.pipeline = mock_pipeline
+        )
 
         trigger_run_resp = Mock()
         trigger_run_resp.trigger_run.metadata.name = "hourly-e70c6f92"
@@ -397,19 +513,21 @@ class GenerateCreateFunctionTest(TestCase):
         self.assertIn("does not have any triggers", str(ctx.exception))
 
     @patch(f"{_PATCH_PREFIX}.ParseDict")
-    @patch(f"{_PATCH_PREFIX}.MessageToDict")
-    def test_trigger_name_not_in_map_raises_value_error(
-        self, mock_msg_to_dict, mock_parse_dict
-    ):
-        """Test ValueError when trigger name is not in the trigger map."""
-        mock_msg_to_dict.return_value = {
-            "trigger_map": {"existing-trigger": {"cronSchedule": {"cron": "0 0 * * *"}}}
-        }
+    def test_pipeline_without_triggers_raises_value_error(self, mock_parse_dict):
+        """Test ValueError when the pipeline manifest has no triggers."""
+        mock_crd = self._setup_and_bind(pipeline_response=_pipeline_response({}))
 
-        mock_pipeline = Mock()
-        mock_pipeline.spec.manifest.trigger_map = Mock()
-        pipeline_resp = Mock()
-        pipeline_resp.pipeline = mock_pipeline
+        with self.assertRaises(ValueError) as ctx:
+            mock_crd.create(namespace="ns", pipeline="pipe", trigger_name="t")
+
+        self.assertIn("does not have any triggers", str(ctx.exception))
+
+    @patch(f"{_PATCH_PREFIX}.ParseDict")
+    def test_trigger_name_not_in_map_raises_value_error(self, mock_parse_dict):
+        """Test ValueError when trigger name is not in the trigger map."""
+        pipeline_resp = _pipeline_response(
+            {"existing-trigger": {"cronSchedule": {"cron": "0 0 * * *"}}}
+        )
 
         mock_crd = self._setup_and_bind(pipeline_response=pipeline_resp)
 
@@ -425,30 +543,24 @@ class GenerateCreateFunctionTest(TestCase):
         self.assertIn("existing-trigger", str(ctx.exception))
 
     @patch(f"{_PATCH_PREFIX}.ParseDict")
-    @patch(f"{_PATCH_PREFIX}.MessageToDict")
     @patch(f"{_PATCH_PREFIX}.uuid")
     @patch(f"{_PATCH_PREFIX}.get_user_name")
     def test_trigger_run_grpc_error_raises_runtime_error(
-        self, mock_get_user, mock_uuid, mock_msg_to_dict, mock_parse_dict
+        self, mock_get_user, mock_uuid, mock_parse_dict
     ):
         """Test RuntimeError when the TriggerRun gRPC create call fails."""
         from grpc import StatusCode
 
         mock_get_user.return_value = "user"
         mock_uuid.uuid4.return_value = Mock(hex="0000000000000000")
-        mock_msg_to_dict.return_value = {
-            "trigger_map": {
+        pipeline_resp = _pipeline_response(
+            {
                 "t1": {
                     "cronSchedule": {"cron": "* * * * *"},
                     "maxConcurrency": 1,
                 }
             }
-        }
-
-        mock_pipeline = Mock()
-        mock_pipeline.spec.manifest.trigger_map = Mock()
-        pipeline_resp = Mock()
-        pipeline_resp.pipeline = mock_pipeline
+        )
 
         error = _MockRpcError(StatusCode.INTERNAL, "internal error")
 
