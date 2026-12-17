@@ -58,6 +58,12 @@ const (
 // detailed information about individual task execution within a pipeline run.
 // Enhanced with activity IDs for precise retry control.
 type TaskProgress struct {
+	// TaskRunID identifies the task's current run: the name of the object (e.g. a Kubernetes CR) the
+	// task runs as, once it exists. Each attempt of a task runs as a new object, so it changes across
+	// attempts. Empty until the object is created.
+	TaskRunID string `json:"task_run_id,omitempty"`
+	// TaskType is the type of the task: the kind of the object it runs as (e.g. a Kubernetes CR kind).
+	TaskType          string   `json:"task_type,omitempty"`
 	TaskPath          string   `json:"task_path"`           // full hierarchical path of the task within the workflow execution tree
 	TaskName          string   `json:"task_name"`           // name of task
 	TaskLog           string   `json:"task_log"`            // URL or reference to the task's execution logs
@@ -869,7 +875,7 @@ func (a *ExecuteWorkflowActor) constructPipelineRunStepInfo(ctx context.Context,
 		oldStepInfo := stepMap[taskName]
 		newStepInfo := getStepInfoFromTaskProgress(&taskProgress, pipelineRun.Namespace)
 		a.enrichStepOutput(ctx, pipelineRun.Namespace, &taskProgress, newStepInfo)
-		stepMap[taskName] = mergePipelineRunStepInfo(oldStepInfo, newStepInfo)
+		stepMap[taskName] = mergeStepInfoWithTaskRun(oldStepInfo, newStepInfo)
 	}
 
 	for _, stepName := range stepOrder {
@@ -1070,7 +1076,79 @@ func getStepInfoFromTaskProgress(taskProgress *TaskProgress, namespace string) *
 		stepInfo.AttemptIds = []string{taskProgress.RetryAttemptID}
 	}
 
+	if run := taskRunResource(taskProgress); run != nil {
+		stepInfo.Resources = append(stepInfo.Resources, run)
+	}
 	return stepInfo
+}
+
+// taskRunResource returns the resource describing the run a task's progress reports, or nil when
+// the report carries none.
+func taskRunResource(taskProgress *TaskProgress) *v2.PipelineRunResource {
+	if taskProgress.TaskRunID == "" || taskProgress.TaskType == "" {
+		return nil
+	}
+	return &v2.PipelineRunResource{
+		Resource: &v2.PipelineRunResource_InternalResource{
+			InternalResource: &v2.InternalResource{
+				EntityType: &metav1.TypeMeta{Kind: taskProgress.TaskType},
+				Entity:     &apipb.ResourceIdentifier{Name: taskProgress.TaskRunID},
+			},
+		},
+	}
+}
+
+// splitTaskRunResource returns the step's resources without its task run resource, and that resource.
+func splitTaskRunResource(step *v2.PipelineRunStepInfo) ([]*v2.PipelineRunResource, *v2.PipelineRunResource) {
+	var others []*v2.PipelineRunResource
+	var run *v2.PipelineRunResource
+	for _, resource := range step.GetResources() {
+		if resource.GetInternalResource() != nil && run == nil {
+			run = resource
+			continue
+		}
+		others = append(others, resource)
+	}
+	return others, run
+}
+
+// mergeStepInfoWithTaskRun merges a task's latest progress into its step like
+// mergePipelineRunStepInfo, and keeps track of the run the task's current attempt runs as.
+//
+// A task's progress can be reported by more than one reporter, and not all of them know the run:
+// e.g. a plugin that creates the run reports it, while the task's own reports do not. The run is
+// recorded as a resource of the step and belongs to the current attempt:
+//   - a report that carries a run replaces the step's run;
+//   - a report of the same attempt without one keeps the step's run and name (a report without
+//     an attempt ID, e.g. from tasks that predate retry attempts, belongs to the current attempt);
+//   - a new attempt starts without a run until it reports one;
+//   - the retry snapshot of a finished attempt keeps that attempt's run.
+//
+// Steps without a run merge exactly as with mergePipelineRunStepInfo.
+func mergeStepInfoWithTaskRun(oldStepInfo *v2.PipelineRunStepInfo, newStepInfo *v2.PipelineRunStepInfo) *v2.PipelineRunStepInfo {
+	oldResources, oldRun := splitTaskRunResource(oldStepInfo)
+	newResources, newRun := splitTaskRunResource(newStepInfo)
+	oldWithoutRun := proto.Clone(oldStepInfo).(*v2.PipelineRunStepInfo)
+	oldWithoutRun.Resources = oldResources
+	newWithoutRun := proto.Clone(newStepInfo).(*v2.PipelineRunStepInfo)
+	newWithoutRun.Resources = newResources
+
+	merged := mergePipelineRunStepInfo(oldWithoutRun, newWithoutRun)
+
+	sameAttempt := len(newStepInfo.AttemptIds) == 0 || attemptIDAlreadyExists(oldStepInfo, newStepInfo)
+	run := newRun
+	if run == nil && oldRun != nil && sameAttempt {
+		run = oldRun
+		merged.Name = oldStepInfo.Name
+	}
+	if run != nil {
+		merged.Resources = append(merged.Resources, run)
+	}
+	if oldRun != nil && len(merged.AttemptDetails) > len(oldStepInfo.AttemptDetails) {
+		snapshot := merged.AttemptDetails[len(merged.AttemptDetails)-1].StepInfo
+		snapshot.Resources = append(snapshot.Resources, oldRun)
+	}
+	return merged
 }
 
 // Enhanced functions removed - activity ID functionality has been merged into TaskProgress
