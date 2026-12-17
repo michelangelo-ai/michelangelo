@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStyletron } from 'baseui';
 import { ACCESSIBILITY_TYPE, PLACEMENT, StatefulTooltip } from 'baseui/tooltip';
 
@@ -64,22 +64,27 @@ export function TruncatedText({ children, overrides }: Props) {
   const [isOverflowing, setIsOverflowing] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
 
+  const measureOverflow = () => {
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    setIsOverflowing(anchor.scrollWidth > anchor.clientWidth);
+  };
+
+  // Measure after every layout so inherited typography, such as a heading font on a
+  // parent, updates the tooltip without a style prop on this component.
+  useLayoutEffect(() => {
+    measureOverflow();
+  });
+
   useEffect(() => {
-    const handleResize = () => {
-      if (anchorRef.current) {
-        setIsOverflowing(anchorRef.current.scrollWidth > anchorRef.current.clientWidth);
-      }
-    };
-
-    handleResize();
+    const handleResize = () => measureOverflow();
     window.addEventListener('resize', handleResize);
-
     return () => window.removeEventListener('resize', handleResize);
-  }, [anchorRef]);
+  }, []);
 
   const anchorContent = (
-    <div className={css({ display: 'flex', maxWidth: '100%' })}>
-      <span className={css(ELLIPSIS_STYLES)} ref={anchorRef}>
+    <div className={css({ display: 'flex', maxWidth: '100%', minWidth: 0 })}>
+      <span className={css({ ...ELLIPSIS_STYLES, minWidth: 0, width: '100%' })} ref={anchorRef}>
         {children}
       </span>
     </div>

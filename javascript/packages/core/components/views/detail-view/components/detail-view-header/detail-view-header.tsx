@@ -4,8 +4,8 @@ import { Button, KIND, SHAPE, SIZE } from 'baseui/button';
 
 import { ActionsButtons } from '#core/components/actions/actions-buttons/actions-buttons';
 import { Icon } from '#core/components/icon/icon';
+import { TruncatedText } from '#core/components/truncated-text/truncated-text';
 import { useInterpolationResolver } from '#core/interpolation/use-interpolation-resolver';
-import { ELLIPSIS_STYLES } from '#core/styles/constants';
 import { DetailHeaderContainer } from './styled-components';
 
 import type { Theme } from 'baseui/theme';
@@ -53,7 +53,12 @@ export function DetailViewHeader({
             </div>
           )}
           <div
-            className={css({ display: 'flex', alignItems: 'center', gap: theme.sizing.scale300 })}
+            className={css({
+              display: 'flex',
+              alignItems: 'center',
+              gap: theme.sizing.scale300,
+              minWidth: 0,
+            })}
           >
             {onGoBack && (
               <Button
@@ -76,9 +81,15 @@ export function DetailViewHeader({
                 <Icon name="arrowLeft" size={theme.sizing.scale700} />
               </Button>
             )}
-            {/* TODO: #349 Integrate with TruncatedText component */}
-            <div className={css({ ...theme.typography.HeadingSmall, ...ELLIPSIS_STYLES })}>
-              {title}
+            <div
+              className={css({
+                ...theme.typography.HeadingSmall,
+                minWidth: 0,
+                flex: '1 1 auto',
+                overflow: 'hidden',
+              })}
+            >
+              <TruncatedText>{title}</TruncatedText>
             </div>
           </div>
         </h5>
