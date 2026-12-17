@@ -268,6 +268,31 @@ To stay under the limit, move `start_timestamp` later, which shortens the range.
 - **A trigger created paused skips catch-up.** If you create the TriggerRun with `action: TRIGGER_RUN_ACTION_PAUSE`, the replay doesn't run, and resuming the trigger later doesn't request it again.
 - **A failed replay doesn't fail the trigger.** The schedule is already live and firing forward, so the TriggerRun stays `RUNNING` and its error message reads `schedule <id> is live but catch-up from <time> did not run: <reason>`. Look for it in `ma trigger_run get`; it stays there until the trigger is next paused or resumed. The missed range isn't replayed automatically, because the replay may already have partly run and retrying it could create duplicate runs. Check which runs exist before covering the range with another TriggerRun.
 
+## Rerunning Failed Pipeline Runs (Batch Rerun)
+
+A batch rerun creates a new pipeline run for each failed run you give it. Each
+new run resumes from a point in the pipeline DAG, instead of starting over.
+Use this to recover from transient failures without reprocessing everything.
+
+Run this command to start a batch rerun:
+
+```bash
+ma trigger_run rerun \
+  --namespace=ml-team \
+  --name=training-pipeline-rerun-jan \
+  --pipeline=training-pipeline \
+  --pipeline-run=training-pipeline-run-1 \
+  --pipeline-run=training-pipeline-run-2 \
+  --resume-from=feature_gen
+```
+
+A few things to keep in mind:
+
+- **`--pipeline-run`** is repeatable. Pass it once for each failed run you want to rerun.
+- **`--resume-from`** sets the DAG node each rerun starts from. Leave it out to resume from the point each run failed.
+- **`--resume-up-to`** sets the DAG node each rerun stops at, inclusive. Leave it out to run to completion.
+- **`--revision`** pins the reruns to a specific pipeline revision. Leave it out to use the pipeline's current revision.
+
 ## Advanced Configuration
 
 ### Automatic Revision Tracking (auto_flip) — Preview
@@ -472,9 +497,8 @@ Running into issues? Here are a few common things to check:
 We're working on additional trigger types to give you even more flexibility:
 
 - **Interval Schedule** — Trigger pipeline runs at a fixed time interval (for example, every 2 hours) instead of using cron expressions. Great for simple, recurring schedules.
-- **Batch Rerun** — Rerun a set of failed pipeline runs in bulk, with the option to resume from a specific point in the pipeline DAG. Useful for recovering from transient failures without reprocessing everything.
 
-These features are defined in the system but not yet fully available. Stay tuned for updates!
+This feature is defined in the system but not yet fully available. Stay tuned for updates!
 
 ## What's Next
 
