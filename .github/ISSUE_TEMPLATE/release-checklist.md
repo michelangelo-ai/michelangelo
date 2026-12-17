@@ -51,6 +51,7 @@ assignees: ''
   - [ ] Michelangelo Helm OCI chart on ghcr.io
   - [ ] LLM gateway Helm OCI chart on ghcr.io
 - [ ] GitHub Release created with generated release notes
-- [ ] Announcement posted
+- [ ] Slack announcement in `#michelangelo-releases` went out (automatic, via `release-announce.yml`; if it was held, run Release Announce by hand once everything is published)
+- [ ] Announcement posted (GitHub Discussions, blog post for major releases)
 - [ ] Release branch merged back to main (if diverged)
 - [ ] Next development version bumped on main (if applicable)
