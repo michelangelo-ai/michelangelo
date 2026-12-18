@@ -51,19 +51,19 @@ func (s *CachedOutputModuleTestSuite) TestQueryCachedOutputsSuccessfully() {
 		Items: []v2pb.CachedOutput{
 			{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      "test-cached-output-1",
+					Name:      "test-cached-output-2",
 					Namespace: "default",
 					CreationTimestamp: metav1.Time{
-						Time: timestamp,
+						Time: timestampOld,
 					},
 				},
 			},
 			{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      "test-cached-output-2",
+					Name:      "test-cached-output-1",
 					Namespace: "default",
 					CreationTimestamp: metav1.Time{
-						Time: timestampOld,
+						Time: timestamp,
 					},
 				},
 			},
@@ -87,10 +87,14 @@ func (s *CachedOutputModuleTestSuite) TestQueryCachedOutputsSuccessfully() {
 	err := s.env.Cadence.GetResult(&res)
 	require.NoError(err)
 	require.Equal("default", queryRequest.Namespace)
+	// The limit goes to the activity, which sorts and truncates; see ListCachedOutput.
+	require.EqualValues(1, queryRequest.ListOptions.Limit)
 	require.NotNil(res)
 	mapRes := res.(map[string]interface{})
 	require.Equal(1, len(mapRes))
-	require.Equal("test-cached-output-1", mapRes["cachedOutputList"].(map[string]interface{})["items"].([]interface{})[0].(map[string]interface{})["metadata"].(map[string]interface{})["name"])
+	items := mapRes["cachedOutputList"].(map[string]interface{})["items"].([]interface{})
+	require.Len(items, 2)
+	require.Equal("test-cached-output-2", items[0].(map[string]interface{})["metadata"].(map[string]interface{})["name"])
 }
 
 func (s *CachedOutputModuleTestSuite) TestQueryCachedOutputsError() {

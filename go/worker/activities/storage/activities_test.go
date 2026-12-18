@@ -23,6 +23,7 @@ var fake *fakeStorage
 type Suite struct {
 	suite.Suite
 	activitySuite types.StarTestActivitySuite
+	temporal      bool
 }
 
 func TestITCadence(t *testing.T) {
@@ -30,7 +31,7 @@ func TestITCadence(t *testing.T) {
 }
 
 func TestITTemporal(t *testing.T) {
-	suite.Run(t, &Suite{activitySuite: service.NewTempTestActivitySuite()})
+	suite.Run(t, &Suite{activitySuite: service.NewTempTestActivitySuite(), temporal: true})
 }
 
 func (r *Suite) SetupSuite() {
@@ -119,4 +120,68 @@ func (r *Suite) TestActivities_Read_UnsupportedProtocol() {
 	// Verify the error message indicates the protocol is not supported.
 	expectedMsg := fmt.Sprintf("scheme %s is not supported", "test2")
 	r.Require().Contains(err.Error(), expectedMsg)
+}
+
+// notFoundErr mimics a blobstore client error for a missing blob.
+func notFoundErr(url string) error {
+	return fmt.Errorf("failed to read object: %w: %s: The specified key does not exist.", blobstore.ErrNotFound, url)
+}
+
+// TestActivities_Read_NotFound verifies that a missing blob fails with a "not-found"
+// error that carries the URL and, on Temporal, is non-retryable.
+func (r *Suite) TestActivities_Read_NotFound() {
+	url := "test://bucket/cache/missing.json"
+	fake.readFn = func(ctx context.Context, path string) ([]byte, error) {
+		return nil, notFoundErr(path)
+	}
+	_, err := r.activitySuite.ExecuteActivity(Activities.Read, url)
+
+	r.Require().Error(err)
+	r.Require().Contains(err.Error(), "not-found")
+	if r.temporal {
+		r.Require().Contains(err.Error(), url)
+		r.Require().Contains(err.Error(), "retryable: false")
+	}
+}
+
+// TestActivities_ReadIfExists_Found verifies the value is returned with Found=true.
+func (r *Suite) TestActivities_ReadIfExists_Found() {
+	expected := map[string]string{"key": "value"}
+	fake.readFn = func(ctx context.Context, path string) ([]byte, error) {
+		return jsoniter.Marshal(expected)
+	}
+	result, err := r.activitySuite.ExecuteActivity(Activities.ReadIfExists, "test://dummyPath")
+	r.Require().NoError(err)
+
+	var res struct {
+		Found bool              `json:"found"`
+		Value map[string]string `json:"value"`
+	}
+	r.Require().NoError(result.Get(&res))
+	r.Require().True(res.Found)
+	r.Require().Equal(expected, res.Value)
+}
+
+// TestActivities_ReadIfExists_NotFound verifies a missing blob returns Found=false and no error.
+func (r *Suite) TestActivities_ReadIfExists_NotFound() {
+	fake.readFn = func(ctx context.Context, path string) ([]byte, error) {
+		return nil, notFoundErr(path)
+	}
+	result, err := r.activitySuite.ExecuteActivity(Activities.ReadIfExists, "test://bucket/cache/missing.json")
+	r.Require().NoError(err)
+
+	var res ReadIfExistsResult
+	r.Require().NoError(result.Get(&res))
+	r.Require().False(res.Found)
+	r.Require().Nil(res.Value)
+}
+
+// TestActivities_ReadIfExists_Error verifies other errors are still returned.
+func (r *Suite) TestActivities_ReadIfExists_Error() {
+	fake.readFn = func(ctx context.Context, path string) ([]byte, error) {
+		return nil, errors.New("connection reset")
+	}
+	_, err := r.activitySuite.ExecuteActivity(Activities.ReadIfExists, "test://dummyPath")
+	r.Require().Error(err)
+	r.Require().Contains(err.Error(), "connection reset")
 }

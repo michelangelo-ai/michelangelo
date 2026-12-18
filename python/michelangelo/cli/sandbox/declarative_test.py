@@ -15,7 +15,7 @@ _RELEASE_DIR = (
     Path(__file__).parents[4] / "go" / "worker" / "declarative" / "testdata" / "release"
 )
 _VALUES_YAML = Path(__file__).parents[4] / "helm" / "michelangelo" / "values.yaml"
-_DIGEST = "67972f66f48d0844ae64e77ff19aa38b3a051374fa6fd43f48436ec0ad251174"
+_DIGEST = "a2c9f811db7956c3c3c83a48205e8ef4a7b5cb9afbdde55372fc68da1b9fd587"
 
 
 class _FakeKubectl:

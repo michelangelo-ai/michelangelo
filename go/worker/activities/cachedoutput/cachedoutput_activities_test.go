@@ -5,6 +5,7 @@ import (
 	"mock/github.com/michelangelo-ai/michelangelo/proto-go/api/v2/v2mock"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -80,6 +81,55 @@ func (r *Suite) Test_Get_Success() {
 	r.Require().NoError(val.Get(&res))
 	r.Require().Equal("test", res.GetCachedOutput().Name)
 	r.Require().Equal("default", res.GetCachedOutput().Namespace)
+}
+
+// Test_List_NewestFirstBounded checks that ListCachedOutput keeps Limit away
+// from the server, which applies LIMIT without ORDER BY, and instead returns the
+// newest Limit items itself.
+func (r *Suite) Test_List_NewestFirstBounded() {
+	item := func(name string, created time.Time) v2pb.CachedOutput {
+		return v2pb.CachedOutput{ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: "default", CreationTimestamp: metav1.Time{Time: created},
+		}}
+	}
+	t0 := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
+	request := v2pb.ListCachedOutputRequest{
+		Namespace:   "default",
+		ListOptions: &metav1.ListOptions{LabelSelector: "k=v", Limit: 2},
+	}
+	r.mockCachedOutput.EXPECT().ListCachedOutput(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, req *v2pb.ListCachedOutputRequest, _ ...interface{}) (*v2pb.ListCachedOutputResponse, error) {
+			r.Require().Equal("k=v", req.ListOptions.LabelSelector)
+			r.Require().Zero(req.ListOptions.Limit, "the server must not apply the limit")
+			return &v2pb.ListCachedOutputResponse{CachedOutputList: &v2pb.CachedOutputList{Items: []v2pb.CachedOutput{
+				item("old", t0), item("newest", t0.Add(2*time.Hour)), item("mid", t0.Add(time.Hour)),
+			}}}, nil
+		})
+	// Call the activity directly: the Temporal test data converter cannot round-trip
+	// metav1.Time in the result, and the ordering logic needs no activity context.
+	res, err := r.act.ListCachedOutput(context.Background(), request)
+	r.Require().NoError(err)
+	names := []string{}
+	for _, it := range res.CachedOutputList.Items {
+		names = append(names, it.Name)
+	}
+	r.Require().Equal([]string{"newest", "mid"}, names)
+	// The caller's request is not changed.
+	r.Require().EqualValues(2, request.ListOptions.Limit)
+}
+
+// Test_List_NoLimitPassesThrough checks that without a limit every item comes back, newest first.
+func (r *Suite) Test_List_NoLimitPassesThrough() {
+	request := v2pb.ListCachedOutputRequest{Namespace: "default"}
+	r.mockCachedOutput.EXPECT().ListCachedOutput(gomock.Any(), gomock.Any()).
+		Return(&v2pb.ListCachedOutputResponse{CachedOutputList: &v2pb.CachedOutputList{Items: []v2pb.CachedOutput{
+			{ObjectMeta: metav1.ObjectMeta{Name: "a"}}, {ObjectMeta: metav1.ObjectMeta{Name: "b"}},
+		}}}, nil)
+	val, err := r.activitySuite.ExecuteActivity(Activities.ListCachedOutput, request)
+	r.Require().NoError(err)
+	var res v2pb.ListCachedOutputResponse
+	r.Require().NoError(val.Get(&res))
+	r.Require().Len(res.CachedOutputList.Items, 2)
 }
 
 func (r *Suite) Test_ShouldOverrideCacheForRetry_NoRetryInfo() {

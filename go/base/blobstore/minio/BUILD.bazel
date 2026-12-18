@@ -27,6 +27,7 @@ go_test(
     embed = [":go_default_library"],
     deps = [
         "//go/base/blobstore:go_default_library",
+        "@com_github_minio_minio_go_v7//:go_default_library",
         "@org_uber_go_config//:go_default_library",
     ],
 )

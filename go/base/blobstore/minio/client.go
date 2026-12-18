@@ -52,7 +52,7 @@ func (a *minioClient) get(ctx context.Context, blobURI string, limit int64) ([]b
 	// Retrieve the object from the specified bucket and file path.
 	output, err := a.s3Client.GetObject(ctx, bucket, filePath, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to get object: %w", err)
+		return nil, wrapGetError("failed to get object", blobURI, err)
 	}
 
 	var r io.Reader = output
@@ -61,7 +61,7 @@ func (a *minioClient) get(ctx context.Context, blobURI string, limit int64) ([]b
 	}
 	data, err := io.ReadAll(r)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read object: %w", err)
+		return nil, wrapGetError("failed to read object", blobURI, err)
 	}
 	// Close the object to release any associated resources.
 	if err = output.Close(); err != nil {
@@ -74,4 +74,24 @@ func (a *minioClient) get(ctx context.Context, blobURI string, limit int64) ([]b
 // Scheme returns the scheme identifier used by this client.
 func (a *minioClient) Scheme() string {
 	return a.scheme
+}
+
+// isNotFound reports whether err is an S3 "no such key" or "no such bucket" response.
+func isNotFound(err error) bool {
+	resp := minio.ToErrorResponse(err)
+	switch resp.Code {
+	case "NoSuchKey", "NoSuchBucket":
+		return true
+	}
+	return false
+}
+
+// wrapGetError wraps a GetObject/read error. A missing key or bucket is wrapped
+// with blobstore.ErrNotFound, keeping the original minio.ErrorResponse in the
+// chain so callers can still use errors.As on it.
+func wrapGetError(msg, blobURI string, err error) error {
+	if isNotFound(err) {
+		return fmt.Errorf("%s: %w: %s: %w", msg, blobstore.ErrNotFound, blobURI, err)
+	}
+	return fmt.Errorf("%s: %w", msg, err)
 }

@@ -91,6 +91,31 @@ def _load_commons_function(name):
     return _load_commons_functions(name)[name]
 
 
+class TestIoReadJsonIfExists(unittest.TestCase):
+    """io_read_json_if_exists uses storage.read_if_exists when the worker has it."""
+
+    def _load(self, storage):
+        return _load_commons_functions(
+            "io_read_json_if_exists", globals_={"storage": storage}
+        )["io_read_json_if_exists"]
+
+    def test_uses_read_if_exists(self):
+        """Returns the builtin's (found, value) tuple as is."""
+        storage = SimpleNamespace(
+            read_if_exists=MagicMock(return_value=(False, None)),
+            read=MagicMock(),
+        )
+        self.assertEqual((False, None), self._load(storage)("s3://b/k.json"))
+        storage.read_if_exists.assert_called_once_with("s3://b/k.json")
+        storage.read.assert_not_called()
+
+    def test_falls_back_to_read_on_old_worker(self):
+        """A worker without read_if_exists falls back to storage.read."""
+        storage = SimpleNamespace(read=MagicMock(return_value={"a": 1}))
+        self.assertEqual((True, {"a": 1}), self._load(storage)("s3://b/k.json"))
+        storage.read.assert_called_once_with("s3://b/k.json")
+
+
 class TestGetCacheEnabled(unittest.TestCase):
     """Tests for get_cache_enabled()."""
 

@@ -2,9 +2,11 @@ package minio
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/michelangelo-ai/michelangelo/go/base/blobstore"
+	"github.com/minio/minio-go/v7"
 	"go.uber.org/config"
 )
 
@@ -234,6 +236,33 @@ func TestCredentialSelection(t *testing.T) {
 			}
 			if !tt.expectErr && out.BlobStoreClient == nil {
 				t.Error("expected BlobStoreClient to be set, got nil")
+			}
+		})
+	}
+}
+
+// TestWrapGetError checks that a missing key or bucket wraps blobstore.ErrNotFound
+// while keeping minio.ErrorResponse in the chain, and other errors do not.
+func TestWrapGetError(t *testing.T) {
+	tests := []struct {
+		name         string
+		err          error
+		wantNotFound bool
+	}{
+		{"no such key", minio.ErrorResponse{Code: "NoSuchKey", Message: "The specified key does not exist."}, true},
+		{"no such bucket", minio.ErrorResponse{Code: "NoSuchBucket"}, true},
+		{"access denied", minio.ErrorResponse{Code: "AccessDenied"}, false},
+		{"plain error", errors.New("connection reset"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := wrapGetError("failed to read object", "s3://bucket/key.json", tt.err)
+			if errors.Is(got, blobstore.ErrNotFound) != tt.wantNotFound {
+				t.Fatalf("errors.Is(ErrNotFound) = %v, want %v (err %v)", !tt.wantNotFound, tt.wantNotFound, got)
+			}
+			var resp minio.ErrorResponse
+			if _, ok := tt.err.(minio.ErrorResponse); ok && !errors.As(got, &resp) {
+				t.Fatalf("minio.ErrorResponse lost from chain: %v", got)
 			}
 		})
 	}
