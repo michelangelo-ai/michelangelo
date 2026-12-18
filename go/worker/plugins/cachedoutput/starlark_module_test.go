@@ -87,8 +87,6 @@ func (s *CachedOutputModuleTestSuite) TestQueryCachedOutputsSuccessfully() {
 	err := s.env.Cadence.GetResult(&res)
 	require.NoError(err)
 	require.Equal("default", queryRequest.Namespace)
-	// The limit is applied after the client-side sort, never sent to the server
-	// (the server applies LIMIT without ORDER BY).
 	// The limit goes to the activity, which sorts and truncates; see ListCachedOutput.
 	require.EqualValues(1, queryRequest.ListOptions.Limit)
 	require.NotNil(res)
