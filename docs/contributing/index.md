@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-11-18
+last_verified: 2026-12-16
 ---
 
 # Contributing to Michelangelo AI
@@ -57,9 +57,44 @@ Understanding which directory owns which subsystem helps you find the right code
 
 ## Finding Work
 
-- Browse [GitHub Issues](https://github.com/michelangelo-ai/michelangelo/issues) filtered by `good first issue` or `help wanted`
+- Browse [GitHub Issues](https://github.com/michelangelo-ai/michelangelo/issues) filtered by [`good first issue`](https://github.com/michelangelo-ai/michelangelo/labels/good%20first%20issue) or [`help wanted`](https://github.com/michelangelo-ai/michelangelo/labels/help%20wanted)
 - Issue titles and descriptions name the component they affect, which helps you find relevant work
 - If you have an idea that isn't tracked yet, open an issue before writing code
+- Comment on an issue before you start, so maintainers can confirm it is still wanted and nobody duplicates the work
+
+### Label meanings
+
+| Label | Meaning today |
+|-------|---------------|
+| `good first issue` | Suitable for someone new to the codebase. See the [proposed criteria](#good-first-issue-criteria-proposed). |
+| `help wanted` | The maintainers would welcome an outside contribution. The issue may need more context or experience than a first issue. |
+
+### Good first issue criteria (proposed)
+
+:::note Proposal
+The criteria and process below are a proposal for maintainers to confirm. Until then, treat `good first issue` as a hint, not a guarantee.
+:::
+
+An issue should carry `good first issue` only when all of these hold. <!-- TODO(maintainers): confirm or edit this list -->
+
+1. **Clear problem and outcome.** The issue says what is wrong or missing and what done looks like.
+2. **Small scope.** One component, one PR. **Proposed:** a few files and roughly a day or two of work. <!-- TODO(maintainers): confirm the size guideline -->
+3. **Pointers.** The issue names the directory or files to start in (see the [Component Map](#component-map)).
+4. **Testable without the full platform.** A contributor can verify the change with unit tests or the [local sandbox](dev-environment.md), without access to private infrastructure.
+5. **No open design question.** If the approach is undecided, discuss it first and add the label afterwards.
+6. **Not blocked or claimed.** No unmerged dependency and no active assignee.
+7. **A named maintainer** is willing to review it. <!-- TODO(maintainers): decide whether the issue must name a mentor -->
+
+Do not use `good first issue` for new proto resources, controller changes, or anything that needs design discussion.
+
+### Curation process (proposed)
+
+- **Who applies the label:** maintainers, during issue triage. Contributors can suggest it in a comment. <!-- TODO(maintainers): confirm who triages and how often -->
+- **When to add it:** when the issue meets every criterion above. Edit the issue first if it only needs more detail.
+- **When to remove it:** when an issue is assigned and stalled, grows in scope, or turns out to need a design decision. Leave a comment saying why.
+- **Review of the list:** **Proposed:** check open `good first issue` issues on a schedule, for example during the weekly stale triage described in the [Stale Issue Policy](stale-issue-policy.md#weekly-triage). <!-- TODO(maintainers): confirm cadence -->
+- **Claiming:** a contributor comments to claim an issue and a maintainer assigns it. **Proposed:** if there is no linked PR or update after N days, the issue is unassigned and reopened for others. <!-- TODO(maintainers): confirm N -->
+- **After the PR:** the reviewer should aim to meet the [review timing](pr-process.md#review-timing) targets for these PRs.
 
 ## Making a Contribution
 

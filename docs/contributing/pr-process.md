@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-11-18
+last_verified: 2026-12-16
 ---
 
 # PR Process
@@ -90,6 +90,41 @@ Reviewers will check for:
 - Adherence to the [error handling patterns](dev/go/error-handling.md) for Go code
 - Adherence to [Python coding guidelines](dev/python/mactl/coding_guidelines.md) for Python code
 - Documentation for any new user-facing behavior
+
+## Review Timing
+
+:::note Proposal
+This section is a proposal. The targets below are placeholders until maintainers confirm them. They are goals, not guarantees.
+:::
+
+The project has no documented review-time commitment today. This section sets expectations for contributors and for maintainers.
+
+### What to expect
+
+- **First response:** **Proposed:** a maintainer gives a first response (a review, a question, or a note that the PR is queued) within N business days. <!-- TODO(maintainers): confirm N -->
+- **Follow-up reviews:** **Proposed:** after you re-request review, expect a reply within N business days. <!-- TODO(maintainers): confirm N -->
+- **Larger changes:** large PRs and PRs that touch APIs, protos, or Helm values can take longer. Splitting them into [stacked PRs](#stacked-prs) speeds up review.
+- **Draft PRs:** drafts are not reviewed unless you ask. Mark the PR ready when you want a review.
+- **Reviews are not continuous:** maintainers are not on call for reviews. Weekends and public holidays do not count toward the targets. <!-- TODO(maintainers): confirm timezone/coverage wording -->
+
+### Before you ping
+
+1. Check that CI is green and that the `license/cla` check passes. Reviewers usually wait for both.
+2. Check that the PR description is complete (see [PR Description](#pr-description)).
+3. Check that you re-requested review after your last change.
+
+### When and how to ping
+
+- **When:** **Proposed:** if there is no response after N business days, ping once. <!-- TODO(maintainers): confirm N -->
+- **How:** leave one polite comment on the PR. Say what the PR does in one line and whether anything blocks it. Do not open a new PR or issue to get attention.
+- **Who:** **Proposed:** mention one maintainer for the area you changed. The repository has a [CODEOWNERS](https://github.com/michelangelo-ai/michelangelo/blob/main/.github/CODEOWNERS) file, but it currently covers only `python/michelangelo/lib/trainer/`, so for other areas ask in the PR or in GitHub Discussions who the right reviewer is. <!-- TODO(maintainers): decide the escalation path (named triage rotation, Discussions, Slack) -->
+- **If there is still no response:** **Proposed:** ping again after N more business days, then ask in GitHub Discussions. <!-- TODO(maintainers): confirm N and escalation channel -->
+
+### What maintainers commit to (proposed)
+
+- Review PRs in the order they become ready, with a bias to small PRs from first-time contributors. <!-- TODO(maintainers): confirm -->
+- If a PR will not be accepted, say so and explain why, instead of leaving it open.
+- Close PRs that have had no author activity for N days after a maintainer comment, with a note that they can be reopened. <!-- TODO(maintainers): confirm N or drop; the Stale Issue Policy covers issues only -->
 
 ## Merging
 
