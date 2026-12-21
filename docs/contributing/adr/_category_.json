@@ -1,0 +1,9 @@
+{
+  "label": "Architecture Decision Records",
+  "position": 20,
+  "collapsed": true,
+  "link": {
+    "type": "doc",
+    "id": "contributing/adr/index"
+  }
+}
