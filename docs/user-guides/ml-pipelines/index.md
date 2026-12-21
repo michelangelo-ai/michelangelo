@@ -123,6 +123,7 @@ Start with the [Getting started](../getting-started/getting-started.md) guide to
 | [**Pipeline Management**](./pipeline-management.md) | Create and manage standard and custom pipelines |
 | [**Workflow Patterns**](./workflow-patterns.md) | Sequence, branch, loop, run tasks in parallel, and share datasets across runtimes |
 | [**Spark Tasks**](./spark-tasks.md) | Run a task on Spark, size its driver and executors, and hand its output to a Ray task |
+| [**Custom Container Images**](./custom-container-images.md) | Build a task image, point a run at it, and understand what `ImageSpec` does today |
 | [**Buildkite Plugin**](./buildkite.md) | Submit, inspect, wait for, and cancel Buildkite builds from a workflow |
 | [**Running Uniflow Pipelines**](./running-uniflow.md) | Environment setup, execution, and debugging |
 | [**Caching and Resume**](./cache-and-pipelinerun-resume-form.md) | Cache task results and resume failed runs |
