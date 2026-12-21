@@ -35,6 +35,8 @@ There are other easy ways to help support the project and show your appreciation
 ## Code of Conduct
 This project and everyone participating in it is governed by our [Code of Conduct](./CODE_OF_CONDUCT.md). By participating, you are expected to uphold these standards. 
 
+For how the project makes decisions and how contributors become maintainers, see [GOVERNANCE.md](./GOVERNANCE.md) (currently a proposal).
+
 <a id="i-have-a-question"></a>
 ## I Have a Question
 
