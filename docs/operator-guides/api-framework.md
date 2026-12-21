@@ -46,7 +46,9 @@ hooks (for example the metadata-storage and blob-storage handlers in
 The Kubernetes API server is your cluster's own control plane
 component. The Michelangelo AI API server is deployed separately as
 the chart's `apiserver` Deployment and is stateless, so you can run
-multiple replicas for high availability or scalability.
+multiple replicas for high availability or scalability. The chart fixes
+the Deployment at one replica, so you set the count outside the chart. See
+[High Availability Configuration](operations/high-availability.md).
 
 
 ### ETCD
@@ -69,7 +71,9 @@ i.e. Michelangelo AI Controller Manager. There will be multiple
 controller manager instances deployed into different availability
 zones for high availability. When leader election is enabled
 (`controllermgr.leaderElection` in the Helm chart, off by default), only one
-instance acts as the leader at any time and the others are followers.
+instance acts as the leader at any time and the others are followers. See
+[High Availability Configuration](operations/high-availability.md) for the
+required settings.
 
 Controller Manager uses ETCD to do the leader election (through
 Kubernetes API server). Controller Manager is based on the Kubernetes open-source
