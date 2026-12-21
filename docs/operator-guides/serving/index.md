@@ -275,6 +275,7 @@ Each service follows the standard CRUD pattern (Create, Get, List, Update, Delet
 
 ## Next Steps
 
+* [Inference Server Lifecycle](./inference-server-lifecycle.md): Deep dive into creation, model loading, status, update, and deletion
 * [Full gRPC API Reference](../../api-reference/grpc/serving.md): Complete RPC and field reference for these five services
 * [Run Inference on a Local Sandbox](./cluster-setup.md): Try inference in a local development environment
 * [Integrate with Your Custom Backend](./integrate-custom-backend.md): Add support for new serving frameworks
