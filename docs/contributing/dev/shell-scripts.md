@@ -1,4 +1,5 @@
 ---
+last_verified: 2026-12-31
 sidebar_position: 4
 sidebar_label: "Shell Scripts"
 ---
@@ -29,7 +30,7 @@ Shell scripts in `tools/` automate code generation and development workflows. Th
 tools/gen-proto-go.sh
 ```
 
-Builds `//proto/...` with Bazel, copies the generated `.pb.go` files into `proto-go/`, generates alias `BUILD.bazel` files under `proto-go/`, syncs dependency versions from `go/go.mod` into `proto-go/go.mod`, sets `proto-go/go.mod`'s `go` toolchain directive from `MODULE.bazel`'s `go_sdk.download(version = ...)` pin (failing loudly if that pin can't be found), and runs `go mod tidy` in `proto-go/`.
+Builds `//proto/...` with Bazel, copies the generated `.pb.go` files into `proto-go/`, generates alias `BUILD.bazel` files under `proto-go/`, sets `proto-go/go.mod`'s `go` toolchain directive from `MODULE.bazel`'s `go_sdk.download(version = ...)` pin (failing loudly if that pin can't be found), and runs `go mod tidy` in `proto-go/`. It also tries to sync dependency versions from `go/go.mod` into `proto-go/go.mod`, but that step is currently a no-op (#2066).
 
 Check in both the proto change and the generated output together.
 
@@ -83,7 +84,7 @@ See [Bazel Build System](bazel.md) for context on when to run Gazelle.
 tools/gen-grpc-client.sh
 ```
 
-Generates gRPC client stubs for Python and JavaScript from the compiled proto definitions. Run this after proto changes when client-side stubs need to be regenerated.
+Generates gRPC client stubs for Python and JavaScript from the `.proto` definitions using `buf`. Run this after proto changes when client-side stubs need to be regenerated. It requires `buf` 1.54.0 exactly (the script exits on any other version, so generated files stay reproducible). Pass `--clients python` or `--clients javascript` to generate only one; the default is both.
 
 ## goimports
 
@@ -104,7 +105,7 @@ go generate ./...
 ## Conventions
 
 - Scripts use bash.
-- Each script includes a usage message — run any script without arguments to see it.
+- Scripts that take required arguments (`grpc-svc-gen.sh`, `mamockgen`) print a usage message when run without them; `gen-grpc-client.sh` prints one with `--help`. The others run immediately with no arguments, so read the header comment first.
 - Scripts are self-contained: there is no shared shell function library. Each script carries everything it needs.
 - Do not add shared utilities across scripts; keep them independent.
 

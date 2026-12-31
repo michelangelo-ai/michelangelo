@@ -1,4 +1,5 @@
 ---
+last_verified: 2026-12-31
 sidebar_label: utils
 title: lib.trainer.torch.utils
 ---

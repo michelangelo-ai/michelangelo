@@ -1,3 +1,7 @@
+---
+last_verified: 2026-12-31
+---
+
 # Run Inference on a Local Sandbox
 
 Deploy a model to a Triton inference server running in a local Michelangelo AI sandbox cluster.
@@ -28,13 +32,13 @@ poetry run ma sandbox demo inference
 
 This command:
 - Creates an `InferenceServer` CR named `inference-server-example` in the `default` namespace
-- Deploys a Triton inference server with the model-sync sidecar
+- Deploys a Triton inference server and a model-sync DaemonSet
 - Creates the model ConfigMap for dynamic model loading
 - Sets up the Gateway and HTTPRoute infrastructure
 
-4) Upload your Triton model to MinIO storage:
+4) Upload your Triton model to the sandbox object store:
 
-This step can be done manually or through a Uniflow Pipeline. Your model artifacts should be placed in the `deploy-models` bucket. The sandbox includes a MinIO instance accessible at `http://localhost:9000` (credentials: `michelangeloadmin`/`michelangeloadmin`). 
+This step can be done manually or through a Uniflow Pipeline. Your model artifacts should be placed in the `deploy-models` bucket; the demo `Model` expects them under `s3://deploy-models/bert-cola-37/`. By default the sandbox runs SeaweedFS (MinIO only with `--object-store minio`), with the S3 API at `http://localhost:9091` from your machine or `http://objectstore:9091` in-cluster (credentials: `michelangeloadmin`/`michelangeloadmin`).
 
 5) Apply a Deployment CR to load the model:
 
@@ -45,10 +49,10 @@ metadata:
   name: bert-cola-deployment
   namespace: default
   labels:
-    app: bert-cola-example
+    app: bert-cola-37
 spec:
   desiredRevision:
-    name: bert-cola-example
+    name: bert-cola-37
     namespace: default
   inferenceServer:
     name: inference-server-example
@@ -64,9 +68,6 @@ spec:
   definition:
     type: TARGET_TYPE_INFERENCE_SERVER
     subType: realtime-serving
-  modelFamily:
-    name: bert-cola-family
-    namespace: default
   owner:
     name: "user-1234"
 ```
@@ -78,7 +79,7 @@ kubectl apply -f deployment.yaml
 6) Run inference against the deployed model:
 
 ```bash
-curl -X POST http://localhost:8080/inference-server-example/bert-cola-deployment/infer \
+curl -X POST http://localhost:8880/inference-server-example/bert-cola-deployment/infer \
   -H "Content-Type: application/json" \
   -d '{
   "inputs": [

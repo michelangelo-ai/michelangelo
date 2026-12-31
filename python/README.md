@@ -43,7 +43,7 @@ pip install michelangelo[plugin]
 | `michelangelo[ray-polars]` | Ray, Polars | You read Ray Datasets with nested list/struct columns (Polars fallback for [ray#61675](https://github.com/ray-project/ray/issues/61675)) |
 | `michelangelo[vllm]` | vLLM, Ray, PyTorch, Transformers | You're serving or fine-tuning large language models |
 | `michelangelo[example]` | All ML libraries for examples | You want to run the included example projects |
-| `michelangelo[dev]` | pytest, ruff, pre-commit, Ray | You're contributing to Michelangelo AI itself |
+| `michelangelo[dev]` | pytest, ruff, mypy, pre-commit, plus Ray and the ML libraries used by the test suite | You're contributing to Michelangelo AI itself |
 
 ## Quickstart
 
@@ -109,7 +109,7 @@ written.
 |--------|-------------|--------|
 | `RayDatasetIO` | `ray.data.Dataset` | `from michelangelo.uniflow.plugins.ray import RayDatasetIO` |
 | `PandasIO` | `pandas.DataFrame` | `from michelangelo.uniflow.plugins.pandas import PandasIO` |
-| `SparkIO` | `pyspark.sql.DataFrame` | `from michelangelo.uniflow.plugins.spark import SparkIO` |
+| `SparkIO` | `pyspark.sql.DataFrame` | `from michelangelo.uniflow.plugins.spark.io import SparkIO` |
 | `ProtoIO` | `google.protobuf.message.Message` | `from michelangelo.uniflow.plugins.proto import ProtoIO` |
 
 `ProtoIO` serialises protobuf messages as JSON (via `google.protobuf.json_format`)

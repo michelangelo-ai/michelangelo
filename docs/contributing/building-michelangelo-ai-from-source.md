@@ -1,3 +1,7 @@
+---
+last_verified: 2026-12-31
+---
+
 # Building Michelangelo AI from Source
 
 To contribute to the Michelangelo AI repository, follow the instructions below to build from the main branch.
@@ -49,8 +53,8 @@ Contributions typically fall into one of these layers. If you are unsure which p
 Ensure you have the following installed before building:
 
 - **[Bazel](https://bazel.build/install)** — the project uses Bazel `8.8.0` (see `.bazelversion`)
-- **[Go](https://go.dev/doc/install)** — version `1.24.0+` (see `go/go.mod`)
-- **[Python](https://www.python.org/downloads/)** — version `3.9+`
+- **[Go](https://go.dev/doc/install)** — version `1.26.10+` (see `go/go.mod`)
+- **[Python](https://www.python.org/downloads/)** — version `3.9+` (3.12 recommended; `poetry install` fails on 3.13+, see the [Sandbox Setup Guide](../getting-started/sandbox-setup.md))
 - **[Poetry](https://python-poetry.org/docs/#installation)** — for Python dependency management
 
 For the full sandbox environment (Docker, kubectl, k3d, GitHub token), see the [Sandbox Setup Guide](../getting-started/sandbox-setup.md).
@@ -108,20 +112,23 @@ poetry run ma sandbox create
 bazel run //go/cmd/controllermgr
 ```
 
-To build and run in a container:
+To build and run in a container, use the same `docker/service.Dockerfile` the release images are built from (see [`go/cmd/controllermgr/README.md`](https://github.com/michelangelo-ai/michelangelo/blob/main/go/cmd/controllermgr/README.md)). From the repository root:
 
 ```bash
-# Build the container image
-bazel build //go/cmd/controllermgr:image.tar --platforms=@io_bazel_rules_go//go/toolchain:linux_amd64
+# Build the static Linux binary (use GOARCH=arm64 on Apple Silicon)
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o controllermgr ./go/cmd/controllermgr
 
-# Load into Docker
-docker load -i $WORKSPACE_ROOT/bazel-bin/go/cmd/controllermgr/image.tar
+# Build the image
+docker build -f docker/service.Dockerfile \
+  --build-arg BINARY_PATH=controllermgr \
+  --build-arg CONFIG_PATH=go/cmd/controllermgr/config \
+  -t michelangelo-controllermgr:local .
 
 # Run
 docker run --rm --network=host \
-  -e CONFIG_DIR=./go/cmd/controllermgr/config \
+  -e CONFIG_DIR=/config \
   -v $HOME/.kube:/root/.kube \
-  bazel/go/cmd/controllermgr:image
+  michelangelo-controllermgr:local
 ```
 
 ### Managing Go Dependencies
@@ -147,7 +154,7 @@ Python packages and CLI tools are managed with Poetry under the `python/` direct
 cd $REPO_ROOT/python
 poetry install -E dev
 
-# Activate pre-commit hooks (runs prettier and ruff on each commit — do this once after cloning)
+# Activate pre-commit hooks (runs ruff, prettier, eslint, gofmt and go vet on each commit — do this once after cloning)
 poetry run pre-commit install
 ```
 
