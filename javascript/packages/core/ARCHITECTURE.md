@@ -27,22 +27,22 @@ The configuration engine is deliberately kept lightweight. When a use case doesn
 
 ### Config is a shape, not a place
 
-A configuration isn't tied to one call site — it's a data shape that however many renderers choose to interpret it. `EntityConfig.actions`, for example, is a single array, but it's read by more than one component, each applying its own rendering rules to the same data (see the `ActionConfig` entry in [§ 3](#3-configuration-system) for the concrete case).
+A configuration isn't tied to one call site — it's a data shape that however many renderers choose to interpret it. `PhaseEntityConfig.actions`, for example, is a single array, but it's read by more than one component, each applying its own rendering rules to the same data (see the `ActionConfig` entry in [§ 3](#3-configuration-system) for the concrete case).
 
 ### Configurations live in consumer packages
 
 `core` provides the runtime that interprets configurations. The configurations themselves — the actual `PhaseConfig` objects, entity definitions, action lists, form schemas — live in the consuming application.
 
-Today the reference configurations live in `javascript/app/`. Consumers building their own apps on top of `@michelangelo-ai/core` provide their own. `core` does not ship a default set of entities; it ships the machinery to render them.
+Today the reference configurations still live in `core` itself, under `javascript/packages/core/config/` (phases, entities and categories), and are planned to migrate to consumer packages. Consumers building their own apps on top of `@michelangelo-ai/core` will provide their own.
 
 ## 3. Configuration system
 
 A configuration is a declarative description of a view, action, or form, expressed as a TypeScript object. The `core` runtime walks the configuration and renders the right components. Configurations nest:
 
 - A **`PhaseConfig`** describes a phase (e.g. _train_, _deploy_) and lists the entities it contains.
-- An **`EntityConfig`** describes an entity (e.g. _pipeline_, _deployment_) and lists its views and actions.
+- A **`PhaseEntityConfig`** describes an entity (e.g. _pipeline_, _deployment_) and lists its views and actions.
 - A **`ViewConfig`** describes a view of an entity — `list`, `detail`, or `form` — and specifies the columns, tabs, or fields it renders.
-- An **`ActionConfig`** describes an action (button, menu item) attached to an entity. It composes _what_ the action does (call a mutation or navigate to a route) with _how_ the user invokes it (immediately, with a confirmation step, or via a custom React component for bespoke flows). The same `ActionConfig[]` on an `EntityConfig` is rendered by two different components, chosen by context rather than by the action author: table rows collapse all of a row's actions into one overflow popover that ignores hierarchy; the detail page header partitions the same array by hierarchy. An action doesn't choose where it renders; it inherits both surfaces automatically.
+- An **`ActionConfig`** describes an action (button, menu item) attached to an entity. It composes _what_ the action does (call a mutation or navigate to a route) with _how_ the user invokes it (immediately, with a confirmation step, or via a custom React component for bespoke flows). The same `ActionConfig[]` on a `PhaseEntityConfig` is rendered by two different components, chosen by context rather than by the action author: table rows collapse all of a row's actions into one overflow popover that ignores hierarchy; the detail page header partitions the same array by hierarchy. An action doesn't choose where it renders; it inherits both surfaces automatically.
 - A **`FormConfig`** describes a form — fields, layout, validation, submission — for create and update flows.
 - A **`TableConfig`** describes a table view's columns, sorting, filtering, and action wiring.
 
@@ -150,9 +150,7 @@ Studio's URL structure mirrors the domain model from [§ 1](#1-domain-model):
 /                                              project list
 /:projectId                                    project detail
 /:projectId/:phase/:entity?                    list view — entities of a kind within a phase
-/:projectId/:phase/create/:entity              create form view
-/:projectId/:phase/:entity/:entityId           detail view — one entity, optional tab
-/:projectId/:phase/:entity/:entityId/update    update form view
+/:projectId/:phase/:entity/:entityId/:entityTab?  detail view — one entity, optional tab
 ```
 
 Views read URL state through `useStudioParams`, which is typed by view kind: `useStudioParams('list')` returns `{ projectId, phase, entity }`; `useStudioParams('detail')` adds `entityId` and `entityTab`; `useStudioParams('form')` exposes form-specific fields. Components and configuration both consume this hook — there is no parallel routing system inside `core`.
@@ -179,15 +177,15 @@ Avoid mocking core's hooks (e.g. `vi.mock('#core/hooks/use-studio-mutation', …
 | Package                 | Purpose                                                   |
 | ----------------------- | --------------------------------------------------------- |
 | `@michelangelo-ai/core` | UI rendering engine: components and configuration runtime |
-| `@michelangelo-ai/rpc`  | Optional ConnectRPC/gRPC-Web client                       |
+| `@michelangelo-ai/rpc`  | Optional fetch-based client for the API's JSON/HTTP gRPC transcoder |
 
 `core` does not depend on `rpc`. It declares the contracts (e.g. the shape of a `request` function); consumers provide implementations.
 
-`rpc` fulfills that contract with a manually-maintained requestId → handler map (`packages/rpc/handlers.ts`). Adding a new backend mutation or query is a two-sided change: the RPC must exist in the proto _and_ be registered in this map before any `MutationConfig`/`QueryConfig` can call it by name.
+`rpc` fulfills that contract with a manually-maintained RPC-name → handler map (`packages/rpc/handlers.ts`). Adding a new backend mutation or query is a two-sided change: the RPC must exist in the proto _and_ be registered in this map before any `MutationConfig`/`QueryConfig` can call it by name.
 
 ## 9. Where to look next
 
-- **Coding conventions** — `CLAUDE.md` in this directory (testing patterns) and `javascript/CLAUDE.md` (package layout, scripts, available skills)
+- **Coding conventions** — `CLAUDE.md` in this directory (testing patterns) and `javascript/CLAUDE.md` (commands, CI checks, and coding rules)
 - **Reference application** — `javascript/app/` is a complete integration: it imports from `@michelangelo-ai/core`, wires `@michelangelo-ai/rpc` into `<CoreApp dependencies={...}>`, and supplies a configuration tree
 - **Entity config examples** — `javascript/packages/core/config/entities/pipeline/pipeline.ts` shows the shape of an entity configuration. These configs live in core today and will migrate to consumer packages.
 - **Test wrappers** — `test/wrappers/build-wrapper.tsx` and the `get*ProviderWrapper` helpers in the same directory show how to render `core` components with the right context for tests

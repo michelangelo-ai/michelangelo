@@ -1,8 +1,12 @@
+---
+last_verified: 2026-12-31
+---
+
 # MLflow
 
 This guide explains how platform operators can connect an [MLflow Tracking Server](https://mlflow.org/docs/latest/tracking.html) to Michelangelo AI workloads. MLflow overlaps with two Michelangelo AI capabilities — experiment tracking and the model registry — so this guide covers both, along with the boundary between what operators configure and what users do in their `@uniflow.task()` code.
 
-Michelangelo AI does not bundle an MLflow server. This guide assumes you are running a self-hosted MLflow Tracking Server or a managed endpoint (such as Databricks Managed MLflow).
+The Michelangelo AI Helm chart does not deploy an MLflow server. This guide assumes you are running a self-hosted MLflow Tracking Server or a managed endpoint (such as Databricks Managed MLflow). For local experiments, `ma sandbox create --include-experimental mlflow` deploys an experimental, unauthenticated MLflow server in the sandbox at `http://localhost:5001`.
 
 > **Before you begin:** Complete [Experiment Tracking Setup](../experiment-tracking.md) — the platform-level guide for network reachability, ConfigMap injection, and auth. This MLflow guide builds on those foundations.
 
@@ -228,7 +232,7 @@ MLflow includes its own model registry. Michelangelo AI also has a built-in mode
 
 **When to use MLflow's registry:** If your organization already uses MLflow for model governance, lineage, and stage transitions (Staging → Production), continue using it. Michelangelo AI does not require you to use its own registry.
 
-**When to use Michelangelo AI's registry:** If you want models to be deployable via Michelangelo AI's `InferenceServer` (Triton, vLLM, etc.), register them in Michelangelo AI's registry using the `@uniflow.task()` model registration API. You can do this in addition to logging to MLflow.
+**When to use Michelangelo AI's registry:** If you want models to be deployable via Michelangelo AI's `InferenceServer` (Triton, TorchServe, etc.), register them in Michelangelo AI's registry from your task code, using `push()` or the Python `APIRegistryClient` (see [Model Registry](../components/model-registry.md)). You can do this in addition to logging to MLflow.
 
 **Using both:** Log experiments and register models to MLflow for lineage and governance, and separately register the deployable artifact to Michelangelo AI for serving. Both calls can live in the same task function.
 

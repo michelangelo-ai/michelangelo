@@ -13,6 +13,747 @@ format: md
 
 All notable changes to this project will be documented in this file.
 
+## [0.13.0] - 2026-11-05
+
+### ⚠ Breaking Changes
+
+- **trainer:** Support "string" column dtype and reject unknown dtypes (#2256) — support "string" column dtype and reject unknown dtypes (#2256)
+
+- **scheduler:** Revert unreviewed Kueue code from #1985, keep proto (#2343) — revert unreviewed Kueue code from #1985, keep proto (#2343)
+
+
+### Bug Fixes
+
+
+- **model_fuser:** Implement native-transform Hydra reconstruction for the raw package (#2190)
+
+
+- **ci:** Drop libssl3 from apiserver/worker/controllermgr (CVE-2026-84782) (#2235)
+
+
+- **ui:** Bump pcre2 to resolve CVE-2026-103111 (#2233)
+
+
+- **go:** Use static control-plane log messages (#2236)
+
+
+- **evaluator:** Sample embedding metrics uniformly and compute under DDP (#2226)
+
+
+- **trainer:** Apply limit_*_batches to the Ray datasets (#2245)
+
+
+- **trainer:** Add order-preserving list form for model column specs (#2252)
+
+
+- **helm:** Align llm-gateway chart version with 0.12.0 release (#2261)
+
+
+- **go:** Stop revision-pinned runs inheriting platform annotations (#2249)
+
+
+- **go:** Preserve existing annotations when re-snapshotting a revision (#2250)
+
+
+- **worker:** Don't discard the real sensor error in createCluster (#2177)
+
+
+- **trainer:** Reject orphan strategy_kwargs and callback_kwargs (#2274)
+
+
+- **ci:** Unblock nightly build and integration tests (#2270)
+
+
+- **trainer:** Support "string" column dtype and reject unknown dtypes (#2256) [**BREAKING**]
+
+
+- **tabular_assembler:** Accept a single-file raw model in the custom assembler (#2298)
+
+
+- **model_manager:** Keep ONNX input preserver finite when an input has NaN (#2297)
+
+
+- **storage:** Skip MySQL full upsert when object version is unchanged (#2286)
+
+
+- **helm:** Block compromised LiteLLM 1.107.0 (#2300)
+
+
+- **storage:** Treat label IS_NULL criterion as label not set (#2302)
+
+
+- **helm:** Grant modelfamilys and missing CRDs in watchNamespace Role (#2308)
+
+
+- **scheduler:** Revert unreviewed Kueue code from #1985, keep proto (#2343) [**BREAKING**]
+
+
+- **go:** Adopt the running execution when a Cadence start is retried (#2309)
+
+
+- **python:** Stop ma kill failing with 'Can not find message descriptor' (#2211)
+
+
+- **python:** Apply objectstore Service on sandbox sync, keep minio alias (#2314)
+
+
+- **api:** Redact sensitive headers in API request logs (#2346)
+
+
+- **helm:** Render when apiserver.auth / worker.runnerToken are absent (--reuse-values upgrades) (#2351)
+
+
+### CI/CD
+
+
+- Bump docker/metadata-action from 5 to 6 (#2229)
+
+
+- Bump github/codeql-action from 3 to 4 (#2227)
+
+
+- Bump marocchino/sticky-pull-request-comment from 2.9.4 to 3.0.5 (#2228)
+
+
+- Bump actions/checkout from 4 to 7 (#2262)
+
+
+- Bump azure/setup-helm from 4.3.1 to 5.0.1 (#2263)
+
+
+- **integration-test:** Serialize runs on the shared sandbox runner (#2287)
+
+
+- Fix broken apidiff invocation in api-surface-check.yml (#2176)
+
+
+### Documentation
+
+
+- **api-reference:** Fix RST roles in 4 SDK modules and add their reference pages (#2205)
+
+
+- **user-guides:** Fix non-existent CLI flag and 15 TypeError appendix samples (#2145)
+
+
+- **reference:** Replace non-existent Ray↔Spark auto-conversion with the real pattern (#2207)
+
+
+- Remove duplicated v0.11.0 section from CHANGELOG.md (#2244)
+
+
+- **cli:** Bring the CLI reference up to date with ma (get/apply flags, list filters, trigger_run create, sandbox sync/snapshot/kueue) (#2246)
+
+
+- Correct stale internal READMEs and rule docs (#2277)
+
+
+- **user-guides:** Verify and stamp user and getting-started guides (#2278)
+
+
+- **contributing:** Verify and stamp contributing guides (#2279)
+
+
+- **operator-guides:** Verify, correct, and stamp operator guides (#2280)
+
+
+- **contributing:** Update UI core-systems for transcoder RPC; verify stale contributing pages (#2281)
+
+
+- Correct stale internal READMEs (#2276)
+
+
+- Document apiserver.auth.mode, worker.runnerToken and TriggerRun cascade-cancel; SECURITY.md 0.12.x (#2299)
+
+
+- **api-reference:** Make the Python SDK reference regenerate cleanly from source (#2301)
+
+
+- **operator-guides:** Extend the deployment and inference server controllers (#2304)
+
+
+- Push models and artifacts, and extend the pusher (plugins, registry clients, storage, sinks) (#2303)
+
+
+- **helm:** Document SeaweedFS as an object-storage option (#2315)
+
+
+- **ui:** Reference pages for detail views, actions and forms (#2341)
+
+
+- Update CHANGELOG.md for v0.13.0-rc.1 (#2353)
+
+
+- Update CHANGELOG.md for v0.13.0-rc.2 (#2392)
+
+
+### Features
+
+
+- **helm:** Generate grpc_json_transcoder services list from proto descriptors (#1814)
+
+
+- **helm:** Add LiteLLM gateway wrapper chart (#1808)
+
+
+- **proto:** Validate content for revisioned_in annotation (#1809)
+
+
+- **raycluster:** Tolerate the NVIDIA GPU taint for GPU clusters (#2182)
+
+
+- **sandbox:** Serve the Ray Dashboard from the History Server and deep-link logUrl to it (#2220)
+
+
+- **go:** Add pluggable bearer-token auth for apiserver and worker (#2199)
+
+
+- **ui:** Add missing PipelineRun columns to trigger's Triggered Runs tab (#2180)
+
+
+- **auth:** Add k8s.io/apiserver adapters for main's Authenticator/Auth contract (#1988)
+
+
+- Cascade-cancel child PipelineRuns on TriggerRun kill/delete (#2272)
+
+
+- **auth:** Add an OIDC token authenticator on the upstream contract (#1989)
+
+
+- **auth:** Authorize through Kubernetes RBAC via SubjectAccessReview (#1990)
+
+
+- **trainer:** Add write concurrency and streaming buffer settings (#2265)
+
+
+- **worker:** Mint per-project runner tokens for outbound RPCs (#1991)
+
+
+- **trainer:** Add custom dataloader factory for the Lightning trainer (#2269)
+
+
+- **trainer:** Add pinned-memory collate function (#2295)
+
+
+- **go:** Schedule window (start/end timestamps) and spec.catchup for cron triggers (#2047)
+
+
+- **trainer:** Add Ray Data prefetch and async checkpoint upload (#2296)
+
+
+- **trainer:** Add drop_last to BatchIterConfig (#2294)
+
+
+- **helm,docs:** Expose k8s-rbac auth in the chart and correct the authentication guide (#1992)
+
+
+- **go:** TriggerRun API hook: spec validation and delete guard (#2142)
+
+
+- **helm:** Expose the native GCS backend in the chart (#1921)
+
+
+### Miscellaneous
+
+
+- Merge release/v0.12 back to main (#2232)
+
+
+- **docker:** Remove dead ui.Dockerfile (#2238)
+
+
+- Revert "fix: Revert name reflection" (#2108)
+
+
+- **go:** Bump golang.org/x/crypto 0.55.0 -> 0.56.0 (#2175)
+
+
+- **examples:** Remove nomic_ai from core, now in michelangelo-examples (#2266)
+
+
+- Gate each cluster's rollout on per-replica readiness (#2206)
+
+
+- **go:** Bump rules_go to 0.64.2 and Go SDK to 1.26.9 (#2264)
+
+
+- **npm:** Update testing-library, react-router compat, test tooling (#2267)
+
+
+- **deps:** Bump k8s.io client libraries from v0.34.8 to v0.35.5 (#2260)
+
+
+- Add opt-in SeaweedFS object-store backend (--object-store) (#2189)
+
+
+- Bump version to 0.13.0-rc.1 (#2352)
+
+
+- **release:** Cherry-pick #2363 and bump version to 0.13.0-rc.2 (#2390)
+
+
+- Release 0.13.0 (#2394)
+
+
+### Refactoring
+
+
+- **rpc:** Extract the schema walker from Any packing (#2208)
+
+
+- **rpc:** Exchange proto3 JSON with Envoy instead of protobuf-es messages (#1818)
+
+
+- **worker:** Make runner-token middleware opt-in via RunnerTokenModule (#2285)
+
+
+### Testing
+
+
+- **trainer:** Stop asserting dict key order through protobuf Struct (#2259)
+
+## [0.12.0] - 2026-10-05
+
+
+### Bug Fixes
+
+
+- **ci:** Scope NODE_AUTH_TOKEN to the npm-publish job, not just its final step (#2121)
+
+
+- **pipelinerun:** Propagate Temporal/Cadence workflow failure into error_message (#2126)
+
+
+- **ci:** Scan :main instead of stale :latest tag in CVE Scan (#2127)
+
+
+- **sandbox:** Point minio image at quay.io mirror (#2146)
+
+
+- **uniflow:** Read the Ray task log URL from the RayCluster CR (#2152)
+
+
+- **docker:** Bump ui base image to patched nginx:alpine digest (#2140)
+
+
+- **go:** Bump grpc, thrift, x/crypto to close CVE Scan findings (#2141)
+
+
+- **sandbox:** Point k3d workflow.endpoint at the rendered Cadence Service (#2154)
+
+
+- **ci:** Make CVE Scan's exit-code gate respect its own severity filter (#2159)
+
+
+- **ui:** Default Environment field to Development in Start new pipeline run dialog (#2160)
+
+
+- **docker:** Upgrade libexpat to close CVE-2026-93990 in ui image (#2162)
+
+
+- **deployment:** Don't roll back a deployment's first-ever rollout (#2163)
+
+
+- **ci:** Resolve golangci-lint/Go version mismatch in go-lint.yml (#2166)
+
+
+- **sandbox:** Mirror minio sandbox image to ghcr.io instead of quay.io (#2170)
+
+
+- **ui:** Add missing import for function (#2179)
+
+
+- **triggerrun:** Include run ID in TriggerRun log URLs (#2171)
+
+
+- **ci:** Scope ui-release.yml's push trigger to build-ui-image's actual inputs (#2188)
+
+
+- **kubeyarpc:** Omit request bodies from handler logs (#2197)
+
+
+- **kubeyarpc:** Drop namespace and name tags from API handler metrics (#2198)
+
+
+- **uniflow:** Avoid eager deployment plugin imports (#2204)
+
+
+- **sandbox:** Wire MinIO's own root credentials to michelangeloadmin (#2219)
+
+
+- **ui:** Add Paused to stateTextMap (#2221)
+
+
+### CI/CD
+
+
+- Bump release-drafter/release-drafter from 6.4.0 to 7.7.0 (#2131)
+
+
+- Bump docker/login-action from 3 to 4 (#2132)
+
+
+- Bump codecov/codecov-action from 7.0.0 to 7.1.1 in the actions-minor-and-patch group (#2130)
+
+
+- **release:** Unify GitHub Release body format on git-cliff, retire release-drafter (#2136)
+
+
+- Bump dorny/paths-filter from 3.0.4 to 4.0.3 (#2186)
+
+
+- Bump actions/upload-artifact from 4 to 7 (#2187)
+
+
+- Bump orhun/git-cliff-action from 4.9.0 to 4.9.1 in the actions-minor-and-patch group (#2185)
+
+
+- Fix cve-scan.yml Slack notify to v4's method/payload schema (#2174)
+
+
+### Documentation
+
+
+- **user-guides:** Record verification of backfill and file-sync guides (#2113)
+
+
+- **examples:** Fix broken run commands and fabricated output in example READMEs (#2112)
+
+
+- **contributing:** Document the tag-ancestry / merge-back invariant (#1978)
+
+
+- **scheduler:** Operator guide for the Kueue backend and updated extension guide (#1985)
+
+
+- **api-reference:** Fix generator HTML escaping and add two Python SDK pages (#2144)
+
+
+- Update CHANGELOG.md for v0.11.0 (#2149)
+
+
+- **core:** Remove stray comment on trigger interval-seconds accessor (#2158)
+
+
+- Update SECURITY.md supported-versions table to 0.11.x/0.10.x (#2173)
+
+
+- Replace Slack invite-by-email with a shareable invite link (#2202)
+
+
+- Update CHANGELOG.md for v0.12.0-rc.1 (#2224)
+
+
+### Features
+
+
+- **trainer:** Add an MLflow-backed ExperimentStore for auto-resume (#1872)
+
+
+- **schema:** Add evaluator task configuration schema (#2125)
+
+
+- **evaluator:** Add EvaluationReport chart builders (#2135)
+
+
+- **ui:** Add pipeline revision detail page (#2091)
+
+
+- **evaluator:** Add the evaluator core -- metrics, gating, and chart… (#2143)
+
+
+- **ui:** Add Environment field to Run trigger dialog (#2153)
+
+
+- **core:** Trigger list column parity (schedule, environment, auto-flip) (#2151)
+
+
+- **triggerrun:** Default environment label on TriggerRun create (#2157)
+
+
+- Cascade delete revisions on DeletePipeline (#2167)
+
+
+- **ui:** Use latest revision on pipeline detail page (#2118)
+
+
+- **ui:** Add revision selector on detail page (#2117)
+
+
+- **trigger:** Add Information tab and detail metadata parity (#2161)
+
+
+- **ui:** Render stages as pending (#2014)
+
+
+- **variables:** Add MessageVariable, copied from the internal SDK (#2183)
+
+
+- **ui:** Update columns for pipeline/revision list view (#2194)
+
+
+- **evaluator:** Add the evaluator workflow task, preprocessor, and e… (#2181)
+
+
+- **ui:** Add action menu for revision list item (#2178)
+
+
+- **ui:** Badge the latest revision in the detail page revision selector (#2195)
+
+
+- **evaluator:** Add intrinsic embedding metrics (#2201)
+
+
+- **ray:** Move Ray log persistence to official KubeRay v1.7.1 images (#2200)
+
+
+### Miscellaneous
+
+
+- Merge release/v0.11 back to main (#2123)
+
+
+- **examples:** Remove gpt_oss_20b_finetune from core, now in michelangelo-examples (#2150)
+
+
+- **sandbox:** Enable pipeline revisioning in k3d values (#2138)
+
+
+- **sandbox:** Rename default credential from minioadmin to michelangeloadmin (#2193)
+
+
+- **go:** Bump go.uber.org/cadence to v1.4.0 (#2128)
+
+
+- **examples:** Remove movielens from core, now in michelangelo-examples (#2217)
+
+
+- Add Rerun action alongside a static-primary Kill action on trigger runs (#2168)
+
+
+- Bump version to 0.12.0-rc.1 (#2223)
+
+
+- Release 0.12.0 (#2230)
+
+
+### Testing
+
+
+- **trainer:** Add a real regression guard for MlflowExperimentStore resume (#2079)
+
+## [0.11.0] - 2026-09-21
+
+
+### Bug Fixes
+
+
+- **javascript:** Audit placeholder text for accessibility and UX guidelines (#2036)
+
+
+- **go:** Stamp SourcePipelineType label unconditionally on PipelineRun create (#1965)
+
+
+- Route go-vet pre-commit hook through bazel nogo (#1855)
+
+
+- Delete recycled TriggerRuns from metadata storage (#1976)
+
+
+- **native_transform:** Use proper ceiling division for stats batch_count (#1918)
+
+
+- **core:** Render breadcrumb entity names in Title Case (#2029)
+
+
+- **core:** Title-case entity names in remaining nav consumers (#2040)
+
+
+- **ray:** Persist RayJob immutable annotation and fix always-dirty status check (#2055)
+
+
+- **ray:** Drop reconciles for immutable RayCluster/RayJob objects (#2053)
+
+
+- **sandbox:** Back the mysql Pod with a data volume so restarts keep the databases (#1980)
+
+
+- **proto-go:** Sync gen-proto-go.sh's Go version with MODULE.bazel's SDK pin (#2065)
+
+
+- Revert name reflection (#2085)
+
+
+- **go:** Unload models per deployment and per cluster on delete (#2111)
+
+
+- **ci:** Cherry-pick NODE_AUTH_TOKEN scoping fix to release/v0.11 (#2121) (#2124)
+
+
+### CI/CD
+
+
+- Bump softprops/action-gh-release from 2.6.2 to 3.0.3 (#2025)
+
+
+- Bump actions/checkout from 4 to 7 (#2024)
+
+
+- Bump orhun/git-cliff-action from 4.8.0 to 4.9.0 in the actions-minor-and-patch group (#2038)
+
+
+- Bump slackapi/slack-github-action from 1.27.0 to 4.0.0 (#2039)
+
+
+- Bump docker/build-push-action from 5 to 7 (#1970)
+
+
+- **changelog:** Fix range fallback to survive release-branch deletion (#2064)
+
+
+- Bump actions/setup-node from 4 to 7 (#2076)
+
+
+- Bump actions/deploy-pages from 4 to 5 (#2075)
+
+
+- Bump actions/github-script from 6 to 9 (#2074)
+
+
+- Build the Triton serving image for arm64 as well as amd64 (#2116)
+
+
+### Documentation
+
+
+- Add distributed training guide for LightningTrainer (#2010)
+
+
+- **architecture:** Reject client-side filtering of option lists (#2035)
+
+
+- Regenerate changelog snapshot for 0.9.0 and 0.10.0 (#2058)
+
+
+- **ui:** Document lowercase-canonical entity name convention (#2059)
+
+
+- Add Code to Cluster conference talk to Further Reading (#2106)
+
+
+- Update CHANGELOG.md for v0.11.0-rc.1 (#2120)
+
+
+### Features
+
+
+- **model:** Validate description length on create/update (#2002)
+
+
+- **raycluster:** Terminate cluster missing from remote and mark all terminal states immutable (#2006)
+
+
+- **ui:** Add retire button (#2037)
+
+
+- **uniflow:** Add scala plugin for pre-compiled Spark JAR tasks (#1690)
+
+
+- **native_transform:** Add tabular_native_transform workflow task (#1919)
+
+
+- **ui:** Add deployment table on model detail page (#2080)
+
+
+- **deployment-plugin:** Add Starlark deployment worker plugin (#2086)
+
+
+- **ui:** Add info tab for pipeline run detail page (#2077)
+
+
+- **ui:** Add delete button (#2042)
+
+
+- **pipeline:** Stamp michelangelo/PipelineType label on Revision (#2087)
+
+
+- **core:** Describe row labels with tooltips (#2107)
+
+
+- **python:** Support file-backed task kwargs (#2015)
+
+
+- **ui:** Add update deployment button  (#2044)
+
+
+- **rpc:** Register RevisionService and unpack registered Any payloads (#2088)
+
+
+- **studio:** Add Revisions list view for pipeline (#2089)
+
+
+- **ui:** Add more fields to inference server form (#2104)
+
+
+- **go:** Support a custom Triton serving image on InferenceServer (#2114)
+
+
+### Miscellaneous
+
+
+- **docker:** Bump nvidia/tritonserver to 25.01-py3 (matches internal), wire it into InferenceServer (#1999)
+
+
+- **examples:** Remove california_housing_xgb pipeline (migrated to michelangelo-examples) (#1751)
+
+
+- Populate Model.Spec.SourcePipelineRun from pipeline-run identity env vars (#2034)
+
+
+- Merge back release/v0.10 to main (#2032)
+
+
+- **go:** Bump k8s.io/* and controller-runtime to current stable (#2060)
+
+
+- Catch zero-arg and unused-overrides test fixtures (#1960)
+
+
+- Add ma-sandbox-deploy Claude Code skill (#1638)
+
+
+- Add ma-sandbox-setup Claude Code skill (#1637)
+
+
+- Add ma-sandbox-reset Claude Code skill (#1639)
+
+
+- Add ma-sandbox-debug Claude Code skill (#1640)
+
+
+- **go:** Bump Go SDK, rules_go, and gazelle to latest stable (#2069)
+
+
+- Upgrade Bazel from 7.4.1 to 8.8.0 (#2050)
+
+
+- Bump version to 0.11.0-rc.1 (#2119)
+
+
+- Release 0.11.0 (#2133)
+
+
+### Performance
+
+
+- Improve mobile page load performance (#2028)
+
+
+### Testing
+
+
+- **core:** Add getCall to createQueryMockRouter (#2067)
+
 ## [0.10.0] - 2026-09-08
 
 
@@ -70,7 +811,6 @@ All notable changes to this project will be documented in this file.
 - **changelog:** Correct v0.10.0-rc.1 range to v0.9.0..v0.10.0-rc.1 (#2045)
 
 
-
 ### CI/CD
 
 
@@ -99,7 +839,6 @@ All notable changes to this project will be documented in this file.
 
 
 - Bump docker/setup-qemu-action from 3 to 4 (#1969)
-
 
 
 ### Documentation
@@ -139,7 +878,6 @@ All notable changes to this project will be documented in this file.
 
 
 - Update CHANGELOG.md for v0.10.0-rc.1 (#2030)
-
 
 
 ### Features
@@ -220,7 +958,6 @@ All notable changes to this project will be documented in this file.
 - Reflect name to unmarshalled table (#1914)
 
 
-
 ### Miscellaneous
 
 
@@ -254,12 +991,10 @@ All notable changes to this project will be documented in this file.
 - Release 0.10.0 (#2048)
 
 
-
 ### Performance
 
 
 - **javascript:** Switch test environment from jsdom to happy-dom (#847)
-
 
 
 ### Refactoring

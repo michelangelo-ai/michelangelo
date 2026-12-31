@@ -1,4 +1,5 @@
 ---
+last_verified: 2026-12-31
 sidebar_label: id_hash_tokenizer
 title: lib.native_transform.torch.id_hash_tokenizer
 ---

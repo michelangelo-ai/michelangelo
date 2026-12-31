@@ -1,4 +1,5 @@
 ---
+last_verified: 2026-12-31
 sidebar_position: 2
 sidebar_label: "Bazel Build System"
 ---

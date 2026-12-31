@@ -1,4 +1,5 @@
 ---
+last_verified: 2026-12-31
 sidebar_position: 1
 ---
 
@@ -56,7 +57,7 @@ These are used by Kubernetes liveness and readiness probes, but you can also pol
 
 ### API Server
 
-The API server (port `15566`) exposes standard gRPC metrics. If you have a Prometheus scrape job for gRPC services, point it at the API server pod.
+The API server (port `15566`) does not expose a Prometheus `/metrics` endpoint in the open-source build: its internal metrics scope has no reporter attached. Use the controller manager metrics below for control-plane health.
 
 ### Envoy Proxy
 
@@ -138,7 +139,7 @@ groups:
       summary: "Pipeline run failures detected"
       description: >
         Pipeline runs are failing at {{ $value | humanize }} failures/sec.
-        Check failure reasons: kubectl -n ma-system get pipelineruns --field-selector status.phase=Failed
+        Check failure reasons: kubectl get pipelineruns -A --field-selector status.phase=Failed
 
   # Pipeline run duration: P99 above 1 hour
   - alert: PipelineRunDurationHigh

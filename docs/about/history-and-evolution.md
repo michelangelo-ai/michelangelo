@@ -1,4 +1,5 @@
 ---
+last_verified: 2026-12-31
 sidebar_position: 1
 sidebar_label: "History & Evolution"
 ---

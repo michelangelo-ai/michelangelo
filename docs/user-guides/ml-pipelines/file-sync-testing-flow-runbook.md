@@ -1,5 +1,5 @@
 ---
-last_verified: 2026-09-17
+last_verified: 2026-12-31
 ---
 
 # File Sync
@@ -15,7 +15,7 @@ last_verified: 2026-09-17
 - **A running sandbox** — File sync pushes code to a remote cluster. Follow the [Sandbox Setup](../../getting-started/sandbox-setup.md) guide first.
 - **A Docker image already built for your workflow** — File sync patches an existing image; it does not build one. See [Running Uniflow Pipelines](./running-uniflow.md) for image build steps.
 - **A Git repository** — File sync uses Git metadata to determine which files changed since the image was built.
-- **Cloud storage credentials** — S3/MinIO access is required to upload the sync tarball (see Troubleshooting below).
+- **Object storage credentials** — S3-compatible storage access (SeaweedFS in the default sandbox, or MinIO/S3) is required to upload the sync tarball (see Troubleshooting below).
 
 ## What is file sync?
 
@@ -55,7 +55,7 @@ ma pipeline dev-run --file-sync --file <path_to_pipeline.yaml>
 ### Requirements
 
 * Your code must be in a Git repository
-* You have authorization access to cloud storage (S3/MinIO)
+* You have authorization access to S3-compatible object storage (SeaweedFS in the sandbox, or S3/MinIO)
 
 ## Important things to know
 
@@ -122,7 +122,7 @@ If more files are synced than expected, your Docker image may not have Git metad
 
 ### File sync not picking up changes
 
-File sync only includes files tracked by Git. If you added new files, make sure they are staged (`git add`) so Git is aware of them.
+File sync includes modified tracked files (staged and unstaged) and new untracked files that are not matched by `.gitignore`. If a file is missing from the sync, check that it isn't ignored by `.gitignore` and that you run the command from inside the Git repository.
 
 ## Next Steps
 

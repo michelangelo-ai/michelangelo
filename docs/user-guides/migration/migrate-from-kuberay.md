@@ -1,4 +1,5 @@
 ---
+last_verified: 2026-12-31
 sidebar_position: 1
 sidebar_label: "From KubeRay"
 ---
@@ -191,7 +192,7 @@ For the full task authoring model, see [Running Uniflow Pipelines](../ml-pipelin
 These are real gaps, not omissions from this page.
 
 - **No autoscaling.** `minInstances` and `maxInstances` do reach the underlying KubeRay resource as `minReplicas` and `maxReplicas`, but the Ray in-tree autoscaler is never enabled, so a cluster runs at `minInstances` and stays there. Treat the range as a declaration rather than as elasticity.
-- **No `RayService` equivalent.** Online serving does not go through Ray. It is a separate stack reached through `InferenceServer` and `Deployment` resources, with pluggable backends — Triton Inference Server for traditional models, vLLM and SGLang for LLM serving. A Ray Serve deployment has to be rebuilt rather than translated.
+- **No `RayService` equivalent.** Online serving does not go through Ray. It is a separate stack reached through `InferenceServer` and `Deployment` resources, with pluggable backends: Triton Inference Server is the only backend implemented in this repository, the API also defines LLM-D, Dynamo and TorchServe backend types, and other frameworks plug in through the `Backend` interface. A Ray Serve deployment has to be rebuilt rather than translated.
 - **No Ray Tune integration.** There is no hyperparameter tuning plugin, and nothing in the codebase imports Ray Tune. Sweeps are written by hand as pipeline fan-out — see [Workflow Patterns](../ml-pipelines/workflow-patterns.md) for the shape of that.
 - **No managed Ray Dashboard.** Reaching the dashboard means finding the service and port-forwarding to it yourself.
 - **Effectively one worker group.** The `RayCluster` resource takes a list of worker groups, and a `RayTask` always produces exactly one. Multiple heterogeneous groups are not something this page can recommend yet, since every generated group takes its name from the cluster rather than from its own `nodeType`.
