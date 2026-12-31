@@ -174,9 +174,9 @@ Avoid mocking core's hooks (e.g. `vi.mock('#core/hooks/use-studio-mutation', …
 
 ## 8. Package layout
 
-| Package                 | Purpose                                                   |
-| ----------------------- | --------------------------------------------------------- |
-| `@michelangelo-ai/core` | UI rendering engine: components and configuration runtime |
+| Package                 | Purpose                                                             |
+| ----------------------- | ------------------------------------------------------------------- |
+| `@michelangelo-ai/core` | UI rendering engine: components and configuration runtime           |
 | `@michelangelo-ai/rpc`  | Optional fetch-based client for the API's JSON/HTTP gRPC transcoder |
 
 `core` does not depend on `rpc`. It declares the contracts (e.g. the shape of a `request` function); consumers provide implementations.
